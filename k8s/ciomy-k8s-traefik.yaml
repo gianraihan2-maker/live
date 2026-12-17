@@ -1,11 +1,6 @@
 # ============================================
 # CIOMY LIVE PRODUCTION
-# Kubernetes + Docker + Traefik
-# Domain liveciomy.my.id
-# ============================================
-
-# ============================================
-# NAMESPACE
+# KUBERNETES + MYSQL + TRAEFIK
 # ============================================
 
 apiVersion: v1
@@ -35,23 +30,19 @@ data:
   CIOMY_TRUST_PROXY: "true"
   CIOMY_REQUIRE_HTTPS: "true"
 
-  # Database persistent storage
   CIOMY_DATA_DIR: "/var/lib/ciomy/data"
 
-  # Backup storage
   CIOMY_RESET_BACKUP_DIR: "/var/lib/ciomy/backups"
 
-  # Automatic scheduled backup
   CIOMY_DISABLE_SCHEDULED_BACKUP: "false"
 
-  # Temporary directory
   HOME: "/tmp"
   TMPDIR: "/tmp"
 
 ---
 
 # ============================================
-# DATABASE PERSISTENT STORAGE
+# PERSISTENT STORAGE
 # ============================================
 
 apiVersion: v1
@@ -87,7 +78,6 @@ metadata:
 
 spec:
 
-  # Satu replica untuk menjaga konsistensi JSON
   replicas: 1
 
   strategy:
@@ -124,6 +114,7 @@ spec:
         runAsNonRoot: true
 
         runAsUser: 1000
+
         runAsGroup: 1000
 
         fsGroup: 1000
@@ -141,8 +132,8 @@ spec:
 
         - name: ciomy
 
-          # Tag otomatis diganti oleh k8s/render.sh
-          # melalui GitHub Actions
+          # Otomatis diganti GitHub Actions
+          # melalui k8s/render.sh
 
           image: localhost/ciomy-live:manual
 
@@ -163,24 +154,52 @@ spec:
 
           envFrom:
 
-            # Private environment dari VPS
             - secretRef:
                 name: ciomy-runtime
                 optional: false
 
-            # Production configuration
             - configMapRef:
                 name: ciomy-config
                 optional: false
 
-          # ==================================
-          # STOCK ACCESS CODE
-          # ==================================
-
           env:
 
-            - name: CIOMY_FREE_STOCK_ACCESS_CODE
+            # ==================================
+            # MYSQL DATABASE CONNECTION
+            # ==================================
 
+            - name: DB_HOST
+              value: "ciomy-mysql"
+
+            - name: DB_PORT
+              value: "3306"
+
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_NAME
+                  optional: false
+
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_USER
+                  optional: false
+
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_PASSWORD
+                  optional: false
+
+            # ==================================
+            # STOCK ACCESS CODE
+            # ==================================
+
+            - name: CIOMY_FREE_STOCK_ACCESS_CODE
               valueFrom:
                 secretKeyRef:
                   name: ciomy-runtime
@@ -202,7 +221,7 @@ spec:
                 - ALL
 
           # ==================================
-          # DATABASE AND TEMPORARY STORAGE
+          # PERSISTENT VOLUME MOUNT
           # ==================================
 
           volumeMounts:
@@ -230,7 +249,7 @@ spec:
               ephemeral-storage: 1Gi
 
           # ==================================
-          # STARTUP HEALTH CHECK
+          # STARTUP PROBE
           # ==================================
 
           startupProbe:
@@ -246,7 +265,7 @@ spec:
             failureThreshold: 48
 
           # ==================================
-          # READINESS HEALTH CHECK
+          # READINESS PROBE
           # ==================================
 
           readinessProbe:
@@ -262,7 +281,7 @@ spec:
             failureThreshold: 3
 
           # ==================================
-          # LIVENESS HEALTH CHECK
+          # LIVENESS PROBE
           # ==================================
 
           livenessProbe:
@@ -296,7 +315,7 @@ spec:
 ---
 
 # ============================================
-# INTERNAL KUBERNETES SERVICE
+# INTERNAL APPLICATION SERVICE
 # ============================================
 
 apiVersion: v1
@@ -349,13 +368,12 @@ spec:
   ingressClassName: traefik
 
   # ==========================================
-  # SSL CERTIFICATE
+  # LETS ENCRYPT SSL CERTIFICATE
   # ==========================================
 
   tls:
 
     - hosts:
-
         - liveciomy.my.id
 
       secretName: ciomy-tls
@@ -383,5 +401,4 @@ spec:
                 name: ciomy-live
 
                 port:
-
                   number: 80

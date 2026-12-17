@@ -1,0 +1,404 @@
+# ============================================
+# CIOMY LIVE PRODUCTION
+# KUBERNETES + MYSQL + TRAEFIK
+# ============================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ciomy
+
+---
+
+# ============================================
+# ENVIRONMENT CONFIGURATION
+# ============================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ciomy-config
+  namespace: ciomy
+
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+
+  CIOMY_PRODUCTION: "true"
+  CIOMY_ONLINE_ONLY: "true"
+
+  CIOMY_TRUST_PROXY: "true"
+  CIOMY_REQUIRE_HTTPS: "true"
+
+  CIOMY_DATA_DIR: "/var/lib/ciomy/data"
+
+  CIOMY_RESET_BACKUP_DIR: "/var/lib/ciomy/backups"
+
+  CIOMY_DISABLE_SCHEDULED_BACKUP: "false"
+
+  HOME: "/tmp"
+  TMPDIR: "/tmp"
+
+---
+
+# ============================================
+# PERSISTENT STORAGE
+# ============================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: ciomy-storage
+  namespace: ciomy
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  resources:
+    requests:
+      storage: 10Gi
+
+---
+
+# ============================================
+# APPLICATION DEPLOYMENT
+# ============================================
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: ciomy-live
+  namespace: ciomy
+
+  labels:
+    app.kubernetes.io/name: ciomy-live
+
+spec:
+
+  replicas: 1
+
+  strategy:
+    type: Recreate
+
+  revisionHistoryLimit: 3
+
+  minReadySeconds: 5
+
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ciomy-live
+
+  template:
+
+    metadata:
+      labels:
+        app.kubernetes.io/name: ciomy-live
+
+    spec:
+
+      automountServiceAccountToken: false
+
+      enableServiceLinks: false
+
+      terminationGracePeriodSeconds: 30
+
+      # ======================================
+      # POD SECURITY
+      # ======================================
+
+      securityContext:
+
+        runAsNonRoot: true
+
+        runAsUser: 1000
+
+        runAsGroup: 1000
+
+        fsGroup: 1000
+
+        fsGroupChangePolicy: OnRootMismatch
+
+        seccompProfile:
+          type: RuntimeDefault
+
+      # ======================================
+      # APPLICATION CONTAINER
+      # ======================================
+
+      containers:
+
+        - name: ciomy
+
+          # Otomatis diganti GitHub Actions
+          # melalui k8s/render.sh
+
+          image: localhost/ciomy-live:manual
+
+          imagePullPolicy: Never
+
+          # ==================================
+          # APPLICATION PORT
+          # ==================================
+
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+
+          # ==================================
+          # ENVIRONMENT VARIABLES
+          # ==================================
+
+          envFrom:
+
+            - secretRef:
+                name: ciomy-runtime
+                optional: false
+
+            - configMapRef:
+                name: ciomy-config
+                optional: false
+
+          env:
+
+            # ==================================
+            # MYSQL DATABASE CONNECTION
+            # ==================================
+
+            - name: DB_HOST
+              value: "ciomy-mysql"
+
+            - name: DB_PORT
+              value: "3306"
+
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_NAME
+                  optional: false
+
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_USER
+                  optional: false
+
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-db-app
+                  key: DB_PASSWORD
+                  optional: false
+
+            # ==================================
+            # STOCK ACCESS CODE
+            # ==================================
+
+            - name: CIOMY_FREE_STOCK_ACCESS_CODE
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-runtime
+                  key: CIOMY_FREE_STOCK_ACCESS_CODE
+                  optional: false
+
+          # ==================================
+          # CONTAINER SECURITY
+          # ==================================
+
+          securityContext:
+
+            allowPrivilegeEscalation: false
+
+            readOnlyRootFilesystem: true
+
+            capabilities:
+              drop:
+                - ALL
+
+          # ==================================
+          # PERSISTENT VOLUME MOUNT
+          # ==================================
+
+          volumeMounts:
+
+            - name: storage
+              mountPath: /var/lib/ciomy
+
+            - name: temporary
+              mountPath: /tmp
+
+          # ==================================
+          # CPU AND MEMORY
+          # ==================================
+
+          resources:
+
+            requests:
+              cpu: 250m
+              memory: 384Mi
+              ephemeral-storage: 512Mi
+
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+              ephemeral-storage: 1Gi
+
+          # ==================================
+          # STARTUP PROBE
+          # ==================================
+
+          startupProbe:
+
+            httpGet:
+              path: /api/health
+              port: http
+
+            timeoutSeconds: 5
+
+            periodSeconds: 5
+
+            failureThreshold: 48
+
+          # ==================================
+          # READINESS PROBE
+          # ==================================
+
+          readinessProbe:
+
+            httpGet:
+              path: /api/health
+              port: http
+
+            timeoutSeconds: 5
+
+            periodSeconds: 10
+
+            failureThreshold: 3
+
+          # ==================================
+          # LIVENESS PROBE
+          # ==================================
+
+          livenessProbe:
+
+            httpGet:
+              path: /api/health
+              port: http
+
+            timeoutSeconds: 8
+
+            periodSeconds: 20
+
+            failureThreshold: 5
+
+      # ======================================
+      # PERSISTENT VOLUMES
+      # ======================================
+
+      volumes:
+
+        - name: storage
+
+          persistentVolumeClaim:
+            claimName: ciomy-storage
+
+        - name: temporary
+
+          emptyDir:
+            sizeLimit: 512Mi
+
+---
+
+# ============================================
+# INTERNAL APPLICATION SERVICE
+# ============================================
+
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: ciomy-live
+  namespace: ciomy
+
+spec:
+
+  type: ClusterIP
+
+  selector:
+    app.kubernetes.io/name: ciomy-live
+
+  ports:
+
+    - name: http
+
+      protocol: TCP
+
+      port: 80
+
+      targetPort: http
+
+---
+
+# ============================================
+# TRAEFIK HTTPS INGRESS
+# ============================================
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+
+metadata:
+
+  name: ciomy-live
+
+  namespace: ciomy
+
+  annotations:
+
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+
+    traefik.ingress.kubernetes.io/router.tls: "true"
+
+spec:
+
+  ingressClassName: traefik
+
+  # ==========================================
+  # LETS ENCRYPT SSL CERTIFICATE
+  # ==========================================
+
+  tls:
+
+    - hosts:
+        - liveciomy.my.id
+
+      secretName: ciomy-tls
+
+  # ==========================================
+  # DOMAIN ROUTING
+  # ==========================================
+
+  rules:
+
+    - host: liveciomy.my.id
+
+      http:
+
+        paths:
+
+          - path: /
+
+            pathType: Prefix
+
+            backend:
+
+              service:
+
+                name: ciomy-live
+
+                port:
+                  number: 80
