@@ -2,8 +2,7 @@ name: CI/CD Ciomy Live Production
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
 
   workflow_dispatch:
 
@@ -16,14 +15,12 @@ concurrency:
 
 jobs:
   deploy:
-
-    name: Deploy Ciomy Live to VPS
+    name: Deploy Ciomy Live ke VPS
 
     if: github.ref == 'refs/heads/main'
 
     runs-on: ubuntu-24.04
-
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     env:
       DOMAIN: liveciomy.my.id
@@ -34,19 +31,19 @@ jobs:
 
     steps:
 
-      # ==========================================
-      # CHECKOUT SOURCE CODE
-      # ==========================================
+      # ========================================
+      # CHECKOUT REPOSITORY
+      # ========================================
 
-      - name: Checkout repository
+      - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           persist-credentials: false
 
-      # ==========================================
+      # ========================================
       # SETUP NODE JS
-      # ==========================================
+      # ========================================
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -54,127 +51,119 @@ jobs:
           node-version: 22
           cache: npm
 
-      # ==========================================
+      # ========================================
       # VALIDATE PROJECT
-      # ==========================================
+      # ========================================
 
-      - name: Validate project
+      - name: Validasi project
         run: |
           set -euo pipefail
 
-          echo "===== CHECK COMMIT ====="
+          echo "Checking commit..."
 
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] ||
             {
-              echo "Commit sudah tertinggal dari main."
+              echo "Commit ini sudah tertinggal dari main."
               exit 1
             }
 
-          echo "===== CHECK PRIVATE FILES ====="
+          echo "Checking private files..."
 
           if git ls-files |
             grep -E '(^|/)(\.env($|\.)|.*\.env($|\.)|.*\.(pem|key|p12|pfx)$|data/)' |
             grep -Ev '^(\.env(\.hostinger)?\.example|k8s/runtime\.env\.example|data/(bootstrap|default)-state\.json)$'; then
 
-            echo "ERROR: Ada file privat yang terlacak Git."
+            echo "Ada file privat yang terlacak Git."
             exit 1
 
           fi
 
-          echo "===== CHECK PROJECT STRUCTURE ====="
+          echo "Checking project structure..."
 
           for f in \
             Dockerfile \
             .dockerignore \
+            package.json \
             package-lock.json \
             deployment/start.js \
             data/bootstrap-state.json \
+            data/default-state.json \
             k8s/ciomy-k8s-traefik.yaml \
             k8s/render.sh
           do
 
-            if [[ ! -s "$f" ]]; then
-              echo "ERROR: File wajib hilang: $f"
-              exit 1
-            fi
+            test -s "$f" ||
+              {
+                echo "File wajib hilang: $f"
+                exit 1
+              }
 
           done
 
           echo "Project validation successful."
 
-      # ==========================================
+      # ========================================
       # INSTALL DEPENDENCIES
-      # ==========================================
+      # ========================================
 
       - name: Install dependencies
         run: npm ci
 
-      # ==========================================
+      # ========================================
       # TEST APPLICATION
-      # ==========================================
+      # ========================================
 
-      - name: Run application tests
+      - name: Test application
         run: npm test
 
-      # ==========================================
+      # ========================================
       # BUILD APPLICATION
-      # ==========================================
+      # ========================================
 
       - name: Build application
         run: npm run build
 
-      # ==========================================
+      # ========================================
       # INSTALL SSH CLIENT
-      # ==========================================
+      # ========================================
 
       - name: Install SSH client
         run: |
           set -euo pipefail
 
           if ! command -v sshpass >/dev/null; then
-
             sudo apt-get update -qq
             sudo apt-get install -y sshpass
-
           fi
 
           echo "SSH client ready."
 
-      # ==========================================
-      # GENERATE VPS DEPLOYMENT SCRIPT
-      # ==========================================
+      # ========================================
+      # PREPARE DEPLOYMENT SCRIPT
+      # ========================================
 
       - name: Prepare deployment script
-
         run: |
           cat > "$RUNNER_TEMP/ciomy-release.sh" <<'SCRIPT'
           #!/usr/bin/env bash
 
           set -euo pipefail
-
           umask 077
 
           base="$HOME/ciomy"
-
           image="localhost/ciomy-live:${1:?}"
-
           domain="${2:?}"
 
           echo "================================"
           echo "START CIOMY DEPLOYMENT"
           echo "================================"
 
-          # ======================================
-          # DEPLOYMENT LOCK
-          # ======================================
+          # Deployment lock
 
           exec 9>"$base/deploy.lock"
-
           flock -w 600 9
 
-          # ======================================
-          # TEMPORARY SECURE DIRECTORY
-          # ======================================
+          # Secure temporary directory
 
           tmp=$(mktemp -d "$base/.deploy.XXXXXXXX")
 
@@ -182,28 +171,28 @@ jobs:
 
           k=(kubectl -n ciomy)
 
-          # ======================================
+          # ====================================
           # CHECK TRAEFIK
-          # ======================================
+          # ====================================
 
           echo "Checking Traefik..."
 
           kubectl get ingressclass traefik
 
-          # ======================================
+          # ====================================
           # CREATE NAMESPACE
-          # ======================================
+          # ====================================
 
-          echo "Preparing Kubernetes namespace..."
+          echo "Preparing namespace..."
 
           kubectl create namespace ciomy \
             --dry-run=client \
             -o yaml |
             kubectl apply -f -
 
-          # ======================================
-          # CHECK EXISTING SECRET
-          # ======================================
+          # ====================================
+          # CHECK EXISTING ENVIRONMENT
+          # ====================================
 
           echo "Checking existing environment..."
 
@@ -211,9 +200,9 @@ jobs:
             --ignore-not-found \
             -o json > "$tmp/old"
 
-          # ======================================
+          # ====================================
           # CHECK EXISTING DATABASE STORAGE
-          # ======================================
+          # ====================================
 
           echo "Checking persistent storage..."
 
@@ -221,11 +210,11 @@ jobs:
             --ignore-not-found \
             -o name > "$tmp/pvc"
 
-          # ======================================
+          # ====================================
           # AUTO GENERATE ENVIRONMENT
-          # ======================================
+          # ====================================
 
-          echo "Preparing environment variables..."
+          echo "Preparing environment..."
 
           python3 - "$base/.env" "$tmp" <<'PY'
           import base64
@@ -239,8 +228,6 @@ jobs:
 
           path, temp = map(Path, sys.argv[1:])
 
-          # Read existing Kubernetes Secret
-
           prev = json.loads(
               (temp / 'old').read_text() or '{}'
           ).get('data', {})
@@ -249,8 +236,6 @@ jobs:
               k: base64.b64decode(v).decode()
               for k, v in prev.items()
           }
-
-          # Read existing VPS environment
 
           raw = (
               path.read_text(encoding='utf-8-sig')
@@ -284,12 +269,12 @@ jobs:
 
               env[key] = value
 
-          # Restore existing runtime secret
+          # Restore existing Kubernetes Secret
 
           if not env:
               env.update(old)
 
-          # Protect existing encryption keys
+          # Protect encryption keys
 
           for key in (
               'CIOMY_PRIVATE_CONFIG_ENCRYPTION_KEY',
@@ -302,9 +287,9 @@ jobs:
                       f'Pulihkan nilai asli {key} di .env VPS.'
                   )
 
-          # ======================================
-          # DATABASE CONFIGURATION
-          # ======================================
+          # ====================================
+          # DATABASE VALIDATION
+          # ====================================
 
           db = [
               'DB_HOST',
@@ -338,15 +323,15 @@ jobs:
 
                   sys.exit('DB_PORT tidak valid.')
 
-              print('MySQL configuration detected.')
+              print('Database MySQL')
 
           else:
 
-              print('JSON persistent database enabled.')
+              print('Database JSON pada PVC')
 
-          # ======================================
-          # AUTO GENERATE STOCK ACCESS CODE
-          # ======================================
+          # ====================================
+          # STOCK ACCESS CODE
+          # ====================================
 
           stock = 'CIOMY_FREE_STOCK_ACCESS_CODE'
 
@@ -367,9 +352,9 @@ jobs:
                   else saved
               )
 
-          # ======================================
-          # AUTO GENERATE MANAGER ACCESS CODE
-          # ======================================
+          # ====================================
+          # MANAGER ACCESS CODE
+          # ====================================
 
           manager = 'CIOMY_MANAGER_BOOTSTRAP_CODE'
 
@@ -393,9 +378,9 @@ jobs:
 
                   env.pop(manager, None)
 
-          # ======================================
+          # ====================================
           # VALIDATE ENVIRONMENT
-          # ======================================
+          # ====================================
 
           if len(env[stock].strip()) > 64:
 
@@ -414,9 +399,9 @@ jobs:
                   'Nilai .env harus satu baris.'
               )
 
-          # ======================================
-          # GENERATE RUNTIME ENVIRONMENT
-          # ======================================
+          # ====================================
+          # SAVE RUNTIME ENVIRONMENT
+          # ====================================
 
           out = temp / 'runtime.env'
 
@@ -426,8 +411,6 @@ jobs:
                   for k, v in env.items()
               )
           )
-
-          # Create .env only when missing or empty
 
           if not raw.strip():
 
@@ -452,9 +435,9 @@ jobs:
 
           PY
 
-          # ======================================
+          # ====================================
           # GENERATE KUBERNETES MANIFEST
-          # ======================================
+          # ====================================
 
           echo "Generating Kubernetes manifest..."
 
@@ -468,27 +451,37 @@ jobs:
 
           grep -Fq "imagePullPolicy: Never" web.yaml
 
-          # ======================================
-          # VALIDATE KUBERNETES RESOURCES
-          # ======================================
+          # ====================================
+          # VALIDATE KUBERNETES
+          # ====================================
 
-          echo "Validating Kubernetes resources..."
+          echo "Validating Kubernetes manifest..."
 
           kubectl apply \
             --dry-run=server \
             --validate=strict \
             -f web.yaml
 
-          # ======================================
-          # CHECK SSL CERTIFICATE
-          # ======================================
+          # ====================================
+          # AUTOMATIC SSL CERTIFICATE
+          # ====================================
 
-          echo "Checking SSL certificate..."
+          echo "================================"
+          echo "CHECK SSL CERTIFICATE"
+          echo "================================"
+
+          echo "Checking TLS for $domain..."
+
+          tls=$("${k[@]}" get secret ciomy-tls \
+            --ignore-not-found \
+            -o name)
+
+          # Existing certificate from VPS
 
           if [[ -s "$base/tls/fullchain.pem" &&
                 -s "$base/tls/privkey.pem" ]]; then
 
-            echo "Synchronizing SSL certificate..."
+            echo "Synchronizing SSL from VPS..."
 
             "${k[@]}" create secret tls ciomy-tls \
               --cert="$base/tls/fullchain.pem" \
@@ -500,30 +493,184 @@ jobs:
               --field-manager=ciomy-deploy \
               -f -
 
+          # Existing Kubernetes TLS Secret
+
+          elif [[ -n "$tls" ]]; then
+
+            echo "Using existing ciomy-tls Secret."
+
+          # Automatic Let's Encrypt certificate
+
           else
 
-            "${k[@]}" get secret ciomy-tls -o name ||
-              {
-                echo "ERROR: SSL certificate belum tersedia."
-                echo "Siapkan TLS untuk $domain di $base/tls/"
+            echo "Preparing automatic SSL certificate..."
+
+            cm=$(kubectl get crd certificates.cert-manager.io \
+              --ignore-not-found \
+              -o name)
+
+            # ==================================
+            # INSTALL CERT MANAGER
+            # ==================================
+
+            if [[ -z "$cm" ]]; then
+
+              echo "Installing cert-manager v1.21.3..."
+
+              url="https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml"
+
+              curl -fsSL \
+                --retry 3 \
+                --max-time 120 \
+                "$url" \
+                -o "$tmp/cm.yaml"
+
+              sha="c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74"
+
+              printf '%s  %s\n' "$sha" "$tmp/cm.yaml" |
+                sha256sum -c -
+
+              kubectl apply -f "$tmp/cm.yaml"
+
+              echo "Waiting for cert-manager..."
+
+              kubectl -n cert-manager wait \
+                --for=condition=Available \
+                deployment/cert-manager \
+                deployment/cert-manager-webhook \
+                deployment/cert-manager-cainjector \
+                --timeout=4m
+
+              echo "Cert-manager installed."
+
+            else
+
+              echo "Cert-manager already available."
+
+            fi
+
+            # ==================================
+            # CREATE LETS ENCRYPT ISSUER
+            # ==================================
+
+            echo "Creating Let's Encrypt Issuer..."
+
+            cat > "$tmp/ciomy-tls.yaml" <<TLS
+          apiVersion: cert-manager.io/v1
+          kind: Issuer
+          metadata:
+            name: ciomy-letsencrypt
+            namespace: ciomy
+          spec:
+            acme:
+              server: https://acme-v02.api.letsencrypt.org/directory
+              privateKeySecretRef:
+                name: ciomy-acme-account
+              solvers:
+                - http01:
+                    ingress:
+                      ingressClassName: traefik
+          ---
+          apiVersion: cert-manager.io/v1
+          kind: Certificate
+          metadata:
+            name: ciomy-tls
+            namespace: ciomy
+          spec:
+            secretName: ciomy-tls
+            dnsNames:
+              - "$domain"
+            issuerRef:
+              name: ciomy-letsencrypt
+              kind: Issuer
+              group: cert-manager.io
+          TLS
+
+            # ==================================
+            # APPLY SSL CONFIGURATION
+            # ==================================
+
+            echo "Applying SSL configuration..."
+
+            for i in {1..24}; do
+
+              if kubectl apply -f "$tmp/ciomy-tls.yaml"; then
+
+                echo "SSL configuration applied."
+
+                break
+
+              fi
+
+              if (( i == 24 )); then
+
+                echo "ERROR: Cert-manager webhook unavailable."
+
                 exit 1
-              }
+
+              fi
+
+              echo "Waiting for cert-manager webhook..."
+
+              sleep 5
+
+            done
+
+            # ==================================
+            # WAIT FOR SSL CERTIFICATE
+            # ==================================
+
+            echo "Waiting for certificate for $domain..."
+
+            if ! "${k[@]}" wait \
+              --for=condition=Ready \
+              certificate.cert-manager.io/ciomy-tls \
+              --timeout=10m; then
+
+              echo "================================"
+              echo "SSL CERTIFICATE DIAGNOSTIC"
+              echo "================================"
+
+              "${k[@]}" get issuer,certificate,certificaterequest,orders.acme.cert-manager.io || true
+
+              "${k[@]}" get challenges.acme.cert-manager.io \
+                -o custom-columns=DOMAIN:.spec.dnsName,REASON:.status.reason || true
+
+              echo "Check DNS and Traefik ports 80/443."
+
+              exit 1
+
+            fi
+
+            echo "SSL certificate issued successfully."
 
           fi
 
-          # ======================================
+          # ====================================
+          # VALIDATE TLS SECRET
+          # ====================================
+
+          "${k[@]}" get secret ciomy-tls -o json |
+            python3 -c 'import json,sys
+          data = json.load(sys.stdin).get("data", {})
+          if not (data.get("tls.crt") and data.get("tls.key")):
+              sys.exit("Secret ciomy-tls tidak lengkap.")'
+
+          echo "SSL certificate ready."
+
+          # ====================================
           # BUILD DOCKER IMAGE
-          # ======================================
+          # ====================================
 
           echo "Building Docker image..."
 
           docker build -t "$image" .
 
-          echo "Docker image created successfully."
+          echo "Docker image created."
 
-          # ======================================
-          # IMPORT DOCKER IMAGE TO KUBERNETES
-          # ======================================
+          # ====================================
+          # IMPORT IMAGE TO CONTAINERD
+          # ====================================
 
           echo "Importing Docker image..."
 
@@ -546,11 +693,11 @@ jobs:
             -n k8s.io \
             images import -
 
-          echo "Docker image imported successfully."
+          echo "Docker image imported."
 
-          # ======================================
-          # SYNC ENV TO KUBERNETES SECRET
-          # ======================================
+          # ====================================
+          # SYNC ENV TO KUBERNETES
+          # ====================================
 
           echo "Synchronizing runtime environment..."
 
@@ -565,35 +712,45 @@ jobs:
 
           echo "Environment synchronized."
 
-          # ======================================
+          # ====================================
           # APPLY KUBERNETES RESOURCES
-          # ======================================
+          # ====================================
 
           echo "Applying Kubernetes resources..."
 
           kubectl apply -f web.yaml
 
-          # ======================================
-          # WAIT FOR DEPLOYMENT
-          # ======================================
+          # ====================================
+          # WAIT FOR APPLICATION
+          # ====================================
 
-          echo "Waiting for deployment..."
+          echo "Waiting for Ciomy Live..."
 
-          "${k[@]}" rollout status \
+          if ! "${k[@]}" rollout status \
             deployment/ciomy-live \
-            --timeout=8m
+            --timeout=8m; then
 
-          # ======================================
-          # CHECK KUBERNETES RESOURCES
-          # ======================================
+            echo "================================"
+            echo "DEPLOYMENT DIAGNOSTIC"
+            echo "================================"
+
+            "${k[@]}" get pods,svc,ingress,pvc || true
+
+            exit 1
+
+          fi
+
+          # ====================================
+          # CHECK RESOURCES
+          # ====================================
 
           echo "Checking Kubernetes resources..."
 
           "${k[@]}" get pods,svc,ingress,pvc
 
-          # ======================================
-          # UPDATE CURRENT SOURCE
-          # ======================================
+          # ====================================
+          # UPDATE CURRENT RELEASE
+          # ====================================
 
           ln -sfnT "$PWD" "$base/current"
 
@@ -608,9 +765,9 @@ jobs:
 
           bash -n "$RUNNER_TEMP/ciomy-release.sh"
 
-      # ==========================================
-      # CACHE VPS CONNECTION
-      # ==========================================
+      # ========================================
+      # CACHE SSH IDENTITY
+      # ========================================
 
       - name: Simpan identitas SSH VPS
 
@@ -620,13 +777,11 @@ jobs:
           path: ~/.ssh/ciomy_known_hosts
           key: ciomy-vps-host-v1
 
-      # ==========================================
-      # DEPLOY VPS HOST USER PASSWORD
-      # ==========================================
+      # ========================================
+      # DEPLOY VPS USING PASSWORD
+      # ========================================
 
       - name: Deploy source code to VPS
-
-        shell: bash
 
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -648,11 +803,7 @@ jobs:
 
           [[ "$DOMAIN" == "liveciomy.my.id" ]]
 
-          # ======================================
-          # PREPARE SSH
-          # ======================================
-
-          echo "Preparing SSH connection..."
+          # Prepare SSH connection
 
           mkdir -p -m 700 "$HOME/.ssh"
 
@@ -674,19 +825,13 @@ jobs:
 
           fi
 
-          # ======================================
-          # GENERATE UNIQUE IMAGE TAG
-          # ======================================
+          # Unique deployment tag
 
           tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
-          echo "Preparing release..."
-
-          # ======================================
-          # AUTO SYNC SOURCE CODE
-          # ======================================
-
           echo "Connecting to VPS..."
+
+          # Sync source code
 
           git archive \
             --format=tar.gz \
@@ -695,6 +840,7 @@ jobs:
             sshpass -e ssh -F /dev/null -T \
               -p 22 \
               -l "$VPS_USER" \
+              -o NumberOfPasswordPrompts=1 \
               -o PubkeyAuthentication=no \
               -o PreferredAuthentications=password \
               -o HostKeyAlias=ciomy-vps \
@@ -732,9 +878,9 @@ jobs:
 
               "
 
-      # ==========================================
-      # HEALTH CHECK PRODUCTION WEBSITE
-      # ==========================================
+      # ========================================
+      # HEALTH CHECK WEBSITE
+      # ========================================
 
       - name: Check production website
 
@@ -776,9 +922,9 @@ jobs:
 
           exit 1
 
-      # ==========================================
+      # ========================================
       # SUCCESS NOTIFICATION
-      # ==========================================
+      # ========================================
 
       - name: Deployment successful
 
@@ -795,9 +941,9 @@ jobs:
           echo "Status: ONLINE"
           echo "================================"
 
-      # ==========================================
+      # ========================================
       # FAILURE NOTIFICATION
-      # ==========================================
+      # ========================================
 
       - name: Deployment failed
 
