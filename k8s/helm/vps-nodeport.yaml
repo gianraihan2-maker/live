@@ -1,0 +1,10 @@
+# Tambahkan setelah traefik-values.yaml bila VPS memakai penerusan port TCP.
+# Teruskan TCP 80 ke 30080 dan TCP 443 ke 30443 pada node tujuan.
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    nodePort: 30443

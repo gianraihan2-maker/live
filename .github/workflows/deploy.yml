@@ -1,0 +1,99 @@
+      # ==============================
+      # CACHE VPS HOST IDENTITY
+      # ==============================
+
+      - name: Simpan identitas VPS
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.ssh/ciomy_known_hosts
+          key: ciomy-vps-host-v1
+
+      # ==============================
+      # DEPLOY VPS HOST DAN PASSWORD
+      # ==============================
+
+      - name: Deploy ke VPS
+        shell: bash
+
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSHPASS: ${{ secrets.VPS_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+
+        run: |
+          set -euo pipefail
+
+          echo "===== CHECK VPS ====="
+
+          : "${VPS_HOST:?VPS_HOST belum diisi}"
+          : "${SSHPASS:?VPS_PASSWORD belum diisi}"
+
+          [[ "$DOMAIN" == "liveciomy.my.id" ]]
+
+          echo "===== CHECK LATEST COMMIT ====="
+
+          latest=$(gh api \
+            "repos/$GITHUB_REPOSITORY/commits/main" \
+            --jq .sha)
+
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "Commit sudah tertinggal."
+            exit 1
+          fi
+
+          TAG="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          mkdir -p "$HOME/.ssh"
+
+          KNOWN="$HOME/.ssh/ciomy_known_hosts"
+
+          MODE=accept-new
+
+          if [[ -s .github/ciomy_known_hosts ]]; then
+            cp .github/ciomy_known_hosts "$KNOWN"
+            MODE=yes
+          elif [[ -s "$KNOWN" ]]; then
+            MODE=yes
+          fi
+
+          echo "===== CONNECTING VPS ====="
+
+          git archive \
+            --format=tar.gz \
+            --add-file="$RUNNER_TEMP/ciomy-release.sh" \
+            "$GITHUB_SHA" |
+            sshpass -e ssh -F /dev/null -T \
+              -p 22 \
+              -l root \
+              -o PubkeyAuthentication=no \
+              -o PreferredAuthentications=password \
+              -o HostKeyAlias=ciomy-vps \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              -o StrictHostKeyChecking="$MODE" \
+              -o UserKnownHostsFile="$KNOWN" \
+              -o ConnectTimeout=20 \
+              -o ServerAliveInterval=30 \
+              -- "$VPS_HOST" "
+
+                set -eu
+
+                echo '===== VPS CONNECTED ====='
+
+                cd ~/ciomy
+
+                mkdir -p releases
+                mkdir releases/$TAG
+                cd releases/$TAG
+
+                umask 022
+
+                echo '===== SYNC SOURCE CODE ====='
+
+                tar --no-same-owner -xzf -
+
+                echo '===== RUN DEPLOYMENT ====='
+
+                bash ciomy-release.sh '$TAG' '$DOMAIN'
+
+                echo '===== DEPLOYMENT SUCCESS ====='
+              "

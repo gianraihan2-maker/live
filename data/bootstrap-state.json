@@ -1,0 +1,1103 @@
+{
+  "version": 32,
+  "hosts": [
+    {
+      "id": "h1",
+      "name": "Bintang",
+      "username": "bintang.live",
+      "email": "bintang@ciomy.com",
+      "employment": "Karyawan",
+      "dailyTarget": 2500000,
+      "monthlyTarget": 65000000,
+      "dailyHoursTarget": 7,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$0b3b5cf2b8f979f05da638b09f636886$8df0c0b88ca91dd4a552463b3529fb2e4ea4d8ba4e4f8789a288e964936139bd5f155493062f0ae4baf07e50aadc76e83ec7164c14070daeebfe1586928a8a37",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h2",
+      "name": "Bila",
+      "username": "bila.live",
+      "email": "bila@ciomy.com",
+      "employment": "Karyawan",
+      "dailyTarget": 2500000,
+      "monthlyTarget": 65000000,
+      "dailyHoursTarget": 7,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$70a2ffbe24f36979057e4454cd41df63$92efdd43bab4610586292343369ec7a759b0985fc4f4ecaaa72ac70d6ca3a9d44c896678256bf340d68e3d8799c120b3f69e90e64990e0eaa0d6724baf4334e5",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h3",
+      "name": "Kayla",
+      "username": "kayla.live",
+      "email": "kayla@ciomy.com",
+      "employment": "Training",
+      "dailyTarget": 1500000,
+      "monthlyTarget": 39000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$289929d9f253dbc3ec0c39352cb9217f$4b9637edde7e85da22096035f9dd20cb820d8f5a1de12d19b7b4dd68708a54accc34256324ebdc86fcf7a8ef51af4e251ec16fbe08c6d8751244dd4bfb965b8e",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h4",
+      "name": "Muna",
+      "username": "muna.freelance",
+      "email": "muna@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 18000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$0b18dd0817bd0413605306ed5b92e390$2da3d541f6296c76b2bab839905b73042b27a132b764368c53fe5b12d726fb655661e153aedb6a9cce6c0fa93c1934b3343d8793290c39010d2eed05144fc5b9",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h5",
+      "name": "Mila",
+      "username": "mila.live",
+      "email": "mila@ciomy.com",
+      "employment": "Karyawan",
+      "dailyTarget": 2500000,
+      "monthlyTarget": 65000000,
+      "dailyHoursTarget": 7,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$c7077c294834ae5eee3e7fa9b1dd6f14$6f0f8d71bca02e57272c02bf170a95573b52c191b5c08a372f518bfceaf5d3d091382da7cf136e0df54059a637838a3a1b50091310dc81da17fd1df51e6be349",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h6",
+      "name": "Dizaz",
+      "username": "dizaz.live",
+      "email": "dizaz@ciomy.com",
+      "employment": "Karyawan",
+      "dailyTarget": 2500000,
+      "monthlyTarget": 65000000,
+      "dailyHoursTarget": 7,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$142bc814dc4af992379ed45050ed1e68$3b4aa38ff2f7ab2c6b10d134de4d4ea5d985434c8d87ec8086be531f2a8064df026be9ff0d7bb8253c272cb07f35039a7171d760fbba3861586f15bb20f8ed87",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h7",
+      "name": "Farid",
+      "username": "farid.live",
+      "email": "farid@ciomy.com",
+      "employment": "Karyawan",
+      "dailyTarget": 2500000,
+      "monthlyTarget": 65000000,
+      "dailyHoursTarget": 7,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$7f341fd2898db63557d16698eb2e56cd$c68ffdb740b3bd29b32d09f0d4dd83019ee07b223973a1af34692e7e0cbdbf9fe94af0f870eb5283e9bb68eebb4031f5fc8ed779a02046be97a897518a111004",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h8",
+      "name": "Teh Aini",
+      "username": "aini.freelance",
+      "email": "aini@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 36000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$c817a757f733aa70bae6327644764817$3f194814360896bd89465601ef87b52c78012a0a9c42352bae981d2a6b2fe1ff1f4f816810a1c98f00b46966f04327bf313c2d9333309e97adc58cfcc4c8aaa1",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h9",
+      "name": "Teh Tiara",
+      "username": "tiara.freelance",
+      "email": "tiara@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 40000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$45da80afb4eb4cfbaa6381ab6f81f229$99b162c64d12e1a59105ed0c6bf5c7436a078a433a1ead5344783b73fba837ee6df29c3ef00a33b65c3868d7f1978bf6b2cb190e15be7cccea84e61360fd5975",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h10",
+      "name": "A Faisal",
+      "username": "faisal.freelance",
+      "email": "faisal@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 40000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$59112f6fb1a0c2f108a21f2ca3580202$01b52fc50db8c2eb89fe73151b4a63309a476006f66a1fad547e43ba77708971744c0cffcf70b13a145421750e6f6e2e8f3d21c5d6fd43db03de45e01f969a1c",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h11",
+      "name": "A Aldi",
+      "username": "aldi.freelance",
+      "email": "aldi@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 40000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$b07c5fe62233c9c0964165d9d4a2b2d4$ca33fc498839b3b35f7c4dc965456644dd75e0ff5568f7f41a0f371e01def7ac68ae7a6f55f09e4387ca2d7ca97243a4e6596d939dc043b356439f34078f03eb",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h12",
+      "name": "A Sandi",
+      "username": "sandi.freelance",
+      "email": "sandi@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 48000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$66e60d80089ae477c24c3a3989713d01$c254100ad3c71b3ac04a00b22543dad51797537462e3c25e9093772d92e914dafae0e13258eff7e544472599a765b06db4b8dd89b14ba5167886d39094303791",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h13",
+      "name": "A Sendi",
+      "username": "sendi.freelance",
+      "email": "sendi@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1800000,
+      "monthlyTarget": 20000000,
+      "dailyHoursTarget": 4,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$81d3cbfd7b695e4445ca8dec017b0b37$fa1a564fcd422ac3c1013ffce91ba565f4b7b5bb70d5004928fd09a13ba32b8e858333f1f3a771e0ceef1278c55306475ba90bb0eecc791a74e99311bc201c57",
+      "passwordConfigured": true
+    },
+    {
+      "id": "h14",
+      "name": "Host Tambahan Akhir",
+      "username": "tambahan.live",
+      "email": "tambahan@ciomy.com",
+      "employment": "Freelance",
+      "dailyTarget": 1500000,
+      "monthlyTarget": 30000000,
+      "dailyHoursTarget": 3,
+      "accountStatus": "Aktif",
+      "phone": "",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "passwordHash": "scrypt$159ffa006da5c3186bf813ee6734fa8b$6cdc886f97e0ebcb07b13f41e666f237b5037dfa171e72ebe22d411f4409a643ceb0c402d7cf125837a2804d8451fd56526e6007621b089d4bd911a3f0145948",
+      "passwordConfigured": true
+    }
+  ],
+  "schedules": [],
+  "targets": {
+    "month": "2026-08",
+    "globalMonthly": 300000000,
+    "companyMonthly": 300000000,
+    "teamMonthly": 0,
+    "globalDaily": 10000000
+  },
+  "alerts": {},
+  "liveAccounts": [
+    {
+      "id": "a1",
+      "name": "TikTok Indonesia",
+      "platform": "TikTok",
+      "studio": "Studio 1",
+      "status": "Aktif"
+    },
+    {
+      "id": "a2",
+      "name": "TikTok Store",
+      "platform": "TikTok",
+      "studio": "Studio 1",
+      "status": "Aktif"
+    },
+    {
+      "id": "a3",
+      "name": "Shopee Halal",
+      "platform": "Shopee",
+      "studio": "Studio 2",
+      "status": "Aktif"
+    },
+    {
+      "id": "a4",
+      "name": "Shopee Auto",
+      "platform": "Shopee",
+      "studio": "Studio 2",
+      "status": "Nonaktif"
+    }
+  ],
+  "attendance": [],
+  "liveSessions": {
+    "Studio 1": {
+      "active": false,
+      "reserved": false,
+      "status": "Tidak Aktif",
+      "studio": "Studio 1",
+      "accounts": [],
+      "segmentBaseline": {},
+      "segmentOrderBaseline": {},
+      "segmentId": ""
+    },
+    "Studio 2": {
+      "active": false,
+      "reserved": false,
+      "status": "Tidak Aktif",
+      "studio": "Studio 2",
+      "accounts": [],
+      "segmentBaseline": {},
+      "segmentOrderBaseline": {},
+      "segmentId": ""
+    }
+  },
+  "scheduleSettings": {
+    "activeMonth": "2026-08",
+    "teamVisibilityDays": 1,
+    "templateName": "Jadwal Host Agustus 2026",
+    "templateImportedAt": "2026-08-04T00:20:00+07:00",
+    "backupWaitMinutes": 0,
+    "nightShiftStart": "17:00",
+    "nightShiftEnd": "04:00"
+  },
+  "reportSettings": [
+    {
+      "id": "revenueScreenshot",
+      "label": "Foto / Screenshot Omset",
+      "type": "image",
+      "required": true,
+      "locked": false,
+      "placeholder": "Unggah screenshot omset setelah sesi live"
+    },
+    {
+      "id": "orders",
+      "label": "Jumlah Pesanan",
+      "type": "number",
+      "required": true,
+      "locked": true,
+      "source": "accountMetric",
+      "placeholder": "Diisi per akun pada report live"
+    },
+    {
+      "id": "viewers",
+      "label": "Jumlah Viewers",
+      "type": "number",
+      "required": true,
+      "locked": false,
+      "placeholder": "Masukkan jumlah viewers"
+    },
+    {
+      "id": "ctr",
+      "label": "CTR",
+      "type": "percentage",
+      "required": true,
+      "locked": false,
+      "placeholder": "Masukkan CTR"
+    },
+    {
+      "id": "tapLove",
+      "label": "Tap Love",
+      "type": "number",
+      "required": true,
+      "locked": false,
+      "placeholder": "Masukkan jumlah tap love"
+    }
+  ],
+  "liveReports": [],
+  "handoverQueues": {
+    "Studio 1": [],
+    "Studio 2": []
+  },
+  "handoverHistory": [],
+  "absenceRequests": [],
+  "presenceRecords": [],
+  "returnRequests": {
+    "Studio 1": null,
+    "Studio 2": null
+  },
+  "managerAccess": {
+    "codes": [],
+    "accessLogs": []
+  },
+  "platformImports": [],
+  "kpiSettings": {
+    "templateName": "KPI Host Live Streaming",
+    "division": "Marketing Sales Online",
+    "supervisor": "SPV / Manager Live Streaming",
+    "jobSummary": "Memastikan persiapan, pelaksanaan, kepatuhan, pelaporan, dan tindak lanjut live streaming berjalan tepat waktu, interaktif, aman, serta dapat dipertanggungjawabkan.",
+    "weeks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "statusOptions": [
+      "On Progress",
+      "Out of Target",
+      "Winning",
+      "Failure"
+    ],
+    "scoreScale": {
+      "min": 1,
+      "max": 5,
+      "labels": {
+        "1": "Buruk",
+        "2": "Kurang",
+        "3": "Cukup",
+        "4": "Baik",
+        "5": "Sangat Baik"
+      }
+    },
+    "activities": [
+      {
+        "id": "prepare-before-live",
+        "order": 1,
+        "keyActivity": "Prepare Before Live Stream",
+        "jobDesk": "Bertanggung jawab atas persiapan peralatan live streaming yang menentukan kelancaran dan keberhasilan live stream.",
+        "kpi": "- 100% tepat waktu\n- 15 menit sudah di studio\n- 100% sampel produk utama tersedia di meja host\n- Persiapan OBS maksimal 20 menit",
+        "weight": 13
+      },
+      {
+        "id": "live-streaming",
+        "order": 2,
+        "keyActivity": "Live Streaming",
+        "jobDesk": "Memandu jalannya live streaming secara interaktif, energetik, dan persuasif sesuai durasi yang ditentukan. Melakukan demonstrasi produk, merespons komentar dengan ramah dan solutif, serta menerapkan teknik hard selling dan soft selling untuk menciptakan efek FOMO.",
+        "kpi": "- CTR >15%\n- Views >200\n- Durasi >1,5 menit\n- Engagement >10%",
+        "weight": 20
+      },
+      {
+        "id": "report-after-live",
+        "order": 3,
+        "keyActivity": "Report After Live Stream",
+        "jobDesk": "Bertanggung jawab melampirkan report setelah selesai live streaming secara lengkap dan menyertakan foto dashboard live.",
+        "kpi": "Report dikirim maksimal 15 menit setelah live selesai",
+        "weight": 16
+      },
+      {
+        "id": "grooming",
+        "order": 4,
+        "keyActivity": "Grooming",
+        "jobDesk": "Bertanggung jawab untuk berpenampilan rapi dan sopan sebagai strategi branding untuk membangun kepercayaan penonton sejak detik pertama serta mampu memanfaatkan aksesori live streaming dengan baik.",
+        "kpi": "100% rapi dan sesuai ketentuan",
+        "weight": 19
+      },
+      {
+        "id": "platform-compliance-rate",
+        "order": 5,
+        "keyActivity": "Platform Compliance Rate",
+        "jobDesk": "Memastikan seluruh aktivitas live di marketplace berjalan sesuai kebijakan, ketentuan, dan algoritma platform; meminimalkan penalti, menghindari pemblokiran produk atau toko, dan menjaga performa toko di zona aman.",
+        "kpi": "0 pelanggaran",
+        "weight": 20
+      },
+      {
+        "id": "crm",
+        "order": 6,
+        "keyActivity": "CRM",
+        "jobDesk": "Memastikan pengelolaan database dilakukan dengan lengkap, melayani customer dengan baik, dan menjalankan fitur broadcast marketplace.",
+        "kpi": "- 20% repeat order\n- 100% response rate\n- Minimal 3 kali broadcast per minggu",
+        "weight": 12
+      }
+    ]
+  },
+  "kpiSubmissions": [],
+  "picProfiles": [
+    {
+      "id": "pic-gian-raihan-firdaus",
+      "name": "Gian Raihan Firdaus",
+      "username": "gian",
+      "profilePhoto": "",
+      "profileUpdatedAt": "",
+      "status": "Aktif",
+      "createdAt": "2026-05-01T00:00:00.000Z",
+      "updatedAt": "2026-07-01T00:00:00.000Z"
+    }
+  ],
+  "kpiAssignments": [
+    {
+      "id": "kpi-assignment-host-h1-2026-05",
+      "targetType": "Host",
+      "targetId": "h1",
+      "targetName": "Bintang",
+      "month": "2026-05",
+      "settings": {
+        "templateName": "TIM LIVE STREAMING MEI 2026",
+        "division": "Marketing Sales Online",
+        "supervisor": "Koordinator Sales Onlline",
+        "jobSummary": "Memastikan seluruh proses Administrasi di sales online tepat dan sesuai dan pencatatan dapat dipertanggung jawabkan",
+        "weeks": [
+          1,
+          2,
+          3
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "prepare-before-live-stream",
+            "order": 1,
+            "keyActivity": "Prepare Before Live Stream",
+            "jobDesk": "Bertanggung jawab atas persiapan peralatan live streaming yang menentukan kelancaran dan keberhasilan live stream",
+            "kpi": "- 100% tepat waktu\n- 15 menit sudah di studio\n-100% sampel produk utama tersedia di meja host\n- Persiapan OBS maks 20 menit",
+            "workNote": "",
+            "weight": 13
+          },
+          {
+            "id": "live-streaming",
+            "order": 2,
+            "keyActivity": "Live Streaming",
+            "jobDesk": "Memandu jalannya live streaming secara interaktif, energetik, dan persuasif sesuai durasi yang ditentukan 4 jam. Melakukan demonstrasi produk secara langsung. Membaca dan merespons komentar penonton dengan ramah serta solutif. Melakukan teknik hard selling dan soft selling untuk menciptakan efek FOMO",
+            "kpi": "- CTR >15%\n- Views >200\n- Durasi >1.5 menit\n- Engagement >10%",
+            "workNote": "",
+            "weight": 20
+          },
+          {
+            "id": "report-after-live-stream",
+            "order": 3,
+            "keyActivity": "Report After Live Stream",
+            "jobDesk": "Bertanggung jawab melampirkan report setelah selesai live streaming dengan lengkap dan dilampirkan foto dahsboard live",
+            "kpi": "Tidak >15 menit",
+            "workNote": "",
+            "weight": 16
+          },
+          {
+            "id": "grooming",
+            "order": 4,
+            "keyActivity": "Grooming",
+            "jobDesk": "Bertanggung jawab untuk berpenampilan rapi (tidak tabarruj) sebagai strategi branding untuk membangun kepercayaan penonton dalam hitungan detik pertama serta mampu memanfaatkan aksesoris live streaming dengan baik",
+            "kpi": "100% rapih",
+            "workNote": "",
+            "weight": 19
+          },
+          {
+            "id": "platform-compliance-rate",
+            "order": 5,
+            "keyActivity": "Platform Compliance Rate",
+            "jobDesk": "Bertanggung jawab untuk memastikan seluruh aktivitas operasional toko online di berbagai platform marketplace berjalan sesuai dengan kebijakan, ketentuan, dan algoritma terbaru dari masing-masing platform. Fokus utamanya adalah meminimalkan poin penalti, menghindari pemblokiran produk/toko, serta menjaga performa toko tetap berada di zona aman",
+            "kpi": "0 Pelanggaran",
+            "workNote": "",
+            "weight": 20
+          },
+          {
+            "id": "crm",
+            "order": 6,
+            "keyActivity": "CRM",
+            "jobDesk": "Memastikan pengelolaan database dengan lengkap dan mampu melayani customer dengan baik  Menjalankan fitur broqdcqsst marketplace",
+            "kpi": "- 20% Repeat Order\n- 100% respon rate\n- 1 minggu 3 kali broadcast",
+            "workNote": "",
+            "weight": 12
+          }
+        ]
+      },
+      "updatedAt": "2026-05-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    },
+    {
+      "id": "kpi-assignment-host-h1-2026-06",
+      "targetType": "Host",
+      "targetId": "h1",
+      "targetName": "Bintang",
+      "month": "2026-06",
+      "settings": {
+        "templateName": "TIM LIVE STREAMING JUNI 2026",
+        "division": "Marketing Sales Online",
+        "supervisor": "Koordinator Sales Onlline",
+        "jobSummary": "Memastikan seluruh proses Administrasi di sales online tepat dan sesuai dan pencatatan dapat dipertanggung jawabkan",
+        "weeks": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "prepare-before-live-stream",
+            "order": 1,
+            "keyActivity": "Prepare Before Live Stream",
+            "jobDesk": "Bertanggung jawab atas persiapan peralatan live streaming yang menentukan kelancaran dan keberhasilan live stream",
+            "kpi": "- 100% tepat waktu\n- 15 menit sudah di studio\n-100% sampel produk utama tersedia di meja host\n- Persiapan OBS maks 20 menit",
+            "workNote": "",
+            "weight": 17
+          },
+          {
+            "id": "live-streaming",
+            "order": 2,
+            "keyActivity": "Live Streaming",
+            "jobDesk": "Memandu jalannya live streaming secara interaktif, energetik, dan persuasif sesuai durasi yang ditentukan 7 jam. Melakukan demonstrasi produk secara langsung. Membaca dan merespons komentar penonton dengan ramah serta solutif. Melakukan teknik hard selling dan soft selling untuk menciptakan efek FOMO",
+            "kpi": "- CTR >15%\n- Views >200\n- Durasi >1.5 menit\n- Engagement >10%",
+            "workNote": "",
+            "weight": 18
+          },
+          {
+            "id": "report-after-live-stream",
+            "order": 3,
+            "keyActivity": "Report After Live Stream",
+            "jobDesk": "Bertanggung jawab melampirkan report setelah selesai live streaming dengan lengkap dan dilampirkan foto dahsboard live",
+            "kpi": "Tidak >15 menit",
+            "workNote": "",
+            "weight": 20
+          },
+          {
+            "id": "grooming",
+            "order": 4,
+            "keyActivity": "Grooming",
+            "jobDesk": "Bertanggung jawab untuk berpenampilan rapi (tidak tabarruj) sebagai strategi branding untuk membangun kepercayaan penonton dalam hitungan detik pertama serta mampu memanfaatkan aksesoris live streaming dengan baik",
+            "kpi": "100% rapih dan menggunakan aksesoris live",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "platform-compliance-rate",
+            "order": 5,
+            "keyActivity": "Platform Compliance Rate",
+            "jobDesk": "Bertanggung jawab untuk memastikan seluruh aktivitas operasional toko online di berbagai platform marketplace berjalan sesuai dengan kebijakan, ketentuan, dan algoritma terbaru dari masing-masing platform. Fokus utamanya adalah meminimalkan poin penalti, menghindari pemblokiran produk/toko, serta menjaga performa toko tetap berada di zona aman",
+            "kpi": "0 Pelanggaran",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "crm",
+            "order": 6,
+            "keyActivity": "CRM",
+            "jobDesk": "Memastikan pengelolaan database dengan lengkap dan mampu melayani customer dengan baik  Menjalankan fitur broqdcqsst marketplace",
+            "kpi": "- 20% Repeat Order\n- 100% respon rate\n- 1 minggu 3 kali broadcast",
+            "workNote": "",
+            "weight": 15
+          }
+        ]
+      },
+      "updatedAt": "2026-06-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    },
+    {
+      "id": "kpi-assignment-host-h1-2026-07",
+      "targetType": "Host",
+      "targetId": "h1",
+      "targetName": "Bintang",
+      "month": "2026-07",
+      "settings": {
+        "templateName": "TIM LIVE STREAMING JULI 2026",
+        "division": "Marketing Sales Online",
+        "supervisor": "Koordinator Sales Onlline",
+        "jobSummary": "Memastikan seluruh proses Administrasi di sales online tepat dan sesuai dan pencatatan dapat dipertanggung jawabkan",
+        "weeks": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "prepare-before-live-stream",
+            "order": 1,
+            "keyActivity": "Prepare Before Live Stream",
+            "jobDesk": "Bertanggung jawab atas persiapan peralatan live streaming yang menentukan kelancaran dan keberhasilan live stream",
+            "kpi": "- 100% tepat waktu\n- 15 menit sudah di studio\n-100% sampel produk utama tersedia di meja host\n- Persiapan OBS maks 20 menit",
+            "workNote": "",
+            "weight": 17
+          },
+          {
+            "id": "live-streaming",
+            "order": 2,
+            "keyActivity": "Live Streaming",
+            "jobDesk": "Memandu jalannya live streaming secara interaktif, energetik, dan persuasif sesuai durasi yang ditentukan 7 jam. Melakukan demonstrasi produk secara langsung. Membaca dan merespons komentar penonton dengan ramah serta solutif. Melakukan teknik hard selling dan soft selling untuk menciptakan efek FOMO",
+            "kpi": "- CTR >15%\n- Views >200\n- Durasi >1.5 menit\n- Engagement >10%",
+            "workNote": "",
+            "weight": 18
+          },
+          {
+            "id": "report-after-live-stream",
+            "order": 3,
+            "keyActivity": "Report After Live Stream",
+            "jobDesk": "Bertanggung jawab melampirkan report setelah selesai live streaming dengan lengkap dan dilampirkan foto dahsboard live",
+            "kpi": "Tidak >15 menit",
+            "workNote": "",
+            "weight": 20
+          },
+          {
+            "id": "grooming",
+            "order": 4,
+            "keyActivity": "Grooming",
+            "jobDesk": "Bertanggung jawab untuk berpenampilan rapi (tidak tabarruj) sebagai strategi branding untuk membangun kepercayaan penonton dalam hitungan detik pertama serta mampu memanfaatkan aksesoris live streaming dengan baik",
+            "kpi": "100% rapih dan menggunakan aksesoris live",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "platform-compliance-rate",
+            "order": 5,
+            "keyActivity": "Platform Compliance Rate",
+            "jobDesk": "Bertanggung jawab untuk memastikan seluruh aktivitas operasional toko online di berbagai platform marketplace berjalan sesuai dengan kebijakan, ketentuan, dan algoritma terbaru dari masing-masing platform. Fokus utamanya adalah meminimalkan poin penalti, menghindari pemblokiran produk/toko, serta menjaga performa toko tetap berada di zona aman",
+            "kpi": "0 Pelanggaran",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "crm",
+            "order": 6,
+            "keyActivity": "CRM",
+            "jobDesk": "Memastikan pengelolaan database dengan lengkap dan mampu melayani customer dengan baik  Menjalankan fitur broqdcqsst marketplace",
+            "kpi": "- 20% Repeat Order\n- 100% respon rate\n- 1 minggu 3 kali broadcast",
+            "workNote": "",
+            "weight": 15
+          }
+        ]
+      },
+      "updatedAt": "2026-07-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    },
+    {
+      "id": "kpi-assignment-pic-pic-gian-raihan-firdaus-2026-05",
+      "targetType": "PIC",
+      "targetId": "pic-gian-raihan-firdaus",
+      "targetName": "Gian Raihan Firdaus",
+      "month": "2026-05",
+      "settings": {
+        "templateName": "Admin Marketplace Akun Cloning & Operator Live Streaming - Mei 2026",
+        "division": "Sales and Marketing Online",
+        "supervisor": "Koordinator Live Streaming & Admin marketpla 2026",
+        "jobSummary": "Mengelola toko online dengan mengunggah produk, memperbarui stok dan harga, serta memantau pesanan agar konfirmasi dan pengiriman berjalan lancar. Selain itu, mendukung operasional live streaming sebagai host, menyiapkan materi, menampilkan produk, membantu interaksi dengan penonton, dan memastikan proses penjualan selama siaran berjalan lancar, sekaligus mencatat data penjualan dan menyelesaikan kendala operasional untuk menjaga efisiensi toko dan kepuasan pelanggan",
+        "weeks": [
+          1,
+          2,
+          3
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "pengelolaan-toko-marketplace",
+            "order": 1,
+            "keyActivity": "Pengelolaan Toko Marketplace",
+            "jobDesk": "Mengunggah produk, memperbarui stok dan harga, serta memastikan tampilan toko rapi dan menarik di marketplace",
+            "kpi": "Minimal 90% tidak ada kesalahan harga, nama dan flayer produk",
+            "workNote": "",
+            "weight": 23
+          },
+          {
+            "id": "monitoring-administrasi-order",
+            "order": 2,
+            "keyActivity": "Monitoring & Administrasi Order",
+            "jobDesk": "Memantau pesanan, memproses konfirmasi, dan memastikan pengiriman berjalan lancar sesuai SOP",
+            "kpi": "Maksimal h+1 tidak ada yang backdate",
+            "workNote": "",
+            "weight": 17
+          },
+          {
+            "id": "support-operator-live-streaming",
+            "order": 3,
+            "keyActivity": "Support Operator Live Streaming",
+            "jobDesk": "Memberikan dukungan teknis dan operasional untuk host saat live streaming, termasuk menyiapkan materi, produk, dan menyematkan produk",
+            "kpi": "Poin Penilaian Minimal 250 all platform",
+            "workNote": "",
+            "weight": 20
+          },
+          {
+            "id": "customer-service",
+            "order": 4,
+            "keyActivity": "Customer Service",
+            "jobDesk": "Menangani pertanyaan pelanggan, memastikan komunikasi cepat dan efektif agar aktivitas penjualan berjalan lancar",
+            "kpi": "100% terjawab tidak ada yang backdate",
+            "workNote": "",
+            "weight": 17
+          },
+          {
+            "id": "penanganan-masalah-operasional",
+            "order": 5,
+            "keyActivity": "Penanganan Masalah Operasional",
+            "jobDesk": "Menangani kendala marketplace, masalah pembayaran, komplain pelanggan, atau isu affiliator secara tepat waktu",
+            "kpi": "Komplain <24 jam  terselesaikan",
+            "workNote": "",
+            "weight": 23
+          }
+        ]
+      },
+      "updatedAt": "2026-05-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    },
+    {
+      "id": "kpi-assignment-pic-pic-gian-raihan-firdaus-2026-06",
+      "targetType": "PIC",
+      "targetId": "pic-gian-raihan-firdaus",
+      "targetName": "Gian Raihan Firdaus",
+      "month": "2026-06",
+      "settings": {
+        "templateName": "Admin Marketplace Akun Cloning & Operator Live Streaming - Juni 2026",
+        "division": "Sales and Marketing Online",
+        "supervisor": "Koordinator Live Streaming & Admin marketpla 2026",
+        "jobSummary": "Mengelola toko online dengan mengunggah produk, memperbarui stok dan harga, serta memantau pesanan agar konfirmasi dan pengiriman berjalan lancar. Selain itu, mendukung operasional live streaming sebagai host, menyiapkan materi, menampilkan produk, membantu interaksi dengan penonton, dan memastikan proses penjualan selama siaran berjalan lancar, sekaligus mencatat data penjualan dan menyelesaikan kendala operasional untuk menjaga efisiensi toko dan kepuasan pelanggan",
+        "weeks": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "pengelolaan-toko-marketplace",
+            "order": 1,
+            "keyActivity": "Pengelolaan Toko Marketplace",
+            "jobDesk": "Mengunggah produk, memperbarui stok dan harga, serta memastikan tampilan toko rapi dan menarik di marketplace",
+            "kpi": "Minimal 90% tidak ada kesalahan harga, nama dan flayer produk",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "monitoring-administrasi-order",
+            "order": 2,
+            "keyActivity": "Monitoring & Administrasi Order",
+            "jobDesk": "Memantau pesanan, memproses konfirmasi, dan memastikan pengiriman berjalan lancar sesuai SOP",
+            "kpi": "Maksimal h+1 tidak ada yang backdate",
+            "workNote": "",
+            "weight": 25
+          },
+          {
+            "id": "support-operator-live-streaming",
+            "order": 3,
+            "keyActivity": "Support Operator Live Streaming",
+            "jobDesk": "Memberikan dukungan teknis dan operasional untuk host saat live streaming, termasuk menyiapkan materi, produk, dan menyematkan produk",
+            "kpi": "Poin Penilaian Minimal 250 all platform",
+            "workNote": "",
+            "weight": 30
+          },
+          {
+            "id": "customer-service",
+            "order": 4,
+            "keyActivity": "Customer Service",
+            "jobDesk": "Menangani pertanyaan pelanggan, memastikan komunikasi cepat dan efektif agar aktivitas penjualan berjalan lancar",
+            "kpi": "100% terjawab tidak ada yang backdate",
+            "workNote": "",
+            "weight": 10
+          },
+          {
+            "id": "penanganan-masalah-operasional",
+            "order": 5,
+            "keyActivity": "Penanganan Masalah Operasional",
+            "jobDesk": "Menangani kendala marketplace, masalah pembayaran, komplain pelanggan, atau isu affiliator secara tepat waktu",
+            "kpi": "Komplain <24 jam  terselesaikan",
+            "workNote": "",
+            "weight": 20
+          }
+        ]
+      },
+      "updatedAt": "2026-06-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    },
+    {
+      "id": "kpi-assignment-pic-pic-gian-raihan-firdaus-2026-07",
+      "targetType": "PIC",
+      "targetId": "pic-gian-raihan-firdaus",
+      "targetName": "Gian Raihan Firdaus",
+      "month": "2026-07",
+      "settings": {
+        "templateName": "Admin Marketplace Akun Cloning & Operator Live Streaming - Juli 2026",
+        "division": "Sales and Marketing Online",
+        "supervisor": "Koordinator Live Streaming & Admin marketpla 2026",
+        "jobSummary": "Mengelola toko online dengan mengunggah produk, memperbarui stok dan harga, serta memantau pesanan agar konfirmasi dan pengiriman berjalan lancar. Selain itu, mendukung operasional live streaming sebagai host, menyiapkan materi, menampilkan produk, membantu interaksi dengan penonton, dan memastikan proses penjualan selama siaran berjalan lancar, sekaligus mencatat data penjualan dan menyelesaikan kendala operasional untuk menjaga efisiensi toko dan kepuasan pelanggan",
+        "weeks": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "statusOptions": [
+          "On Progress",
+          "Out of Target",
+          "Winning",
+          "Failure"
+        ],
+        "scoreScale": {
+          "min": 1,
+          "max": 5,
+          "labels": {
+            "1": "Buruk",
+            "2": "Kurang",
+            "3": "Cukup",
+            "4": "Baik",
+            "5": "Sangat Baik"
+          }
+        },
+        "activities": [
+          {
+            "id": "pengelolaan-toko-marketplace",
+            "order": 1,
+            "keyActivity": "Pengelolaan Toko Marketplace",
+            "jobDesk": "Mengunggah produk, memperbarui stok dan harga, serta memastikan tampilan toko rapi dan menarik di marketplace",
+            "kpi": "Minimal 90% tidak ada kesalahan harga, nama dan flayer produk",
+            "workNote": "",
+            "weight": 15
+          },
+          {
+            "id": "monitoring-administrasi-order",
+            "order": 2,
+            "keyActivity": "Monitoring & Administrasi Order",
+            "jobDesk": "Memantau pesanan, memproses konfirmasi, dan memastikan pengiriman berjalan lancar sesuai SOP",
+            "kpi": "Maksimal h+1 tidak ada yang backdate",
+            "workNote": "",
+            "weight": 25
+          },
+          {
+            "id": "support-operator-live-streaming",
+            "order": 3,
+            "keyActivity": "Support Operator Live Streaming",
+            "jobDesk": "Memberikan dukungan teknis dan operasional untuk host saat live streaming, termasuk menyiapkan materi, produk, dan menyematkan produk",
+            "kpi": "Poin Penilaian Minimal 250 all platform",
+            "workNote": "",
+            "weight": 30
+          },
+          {
+            "id": "customer-service",
+            "order": 4,
+            "keyActivity": "Customer Service",
+            "jobDesk": "Menangani pertanyaan pelanggan, memastikan komunikasi cepat dan efektif agar aktivitas penjualan berjalan lancar",
+            "kpi": "100% terjawab tidak ada yang backdate",
+            "workNote": "",
+            "weight": 10
+          },
+          {
+            "id": "penanganan-masalah-operasional",
+            "order": 5,
+            "keyActivity": "Penanganan Masalah Operasional",
+            "jobDesk": "Menangani kendala marketplace, masalah pembayaran, komplain pelanggan, atau isu affiliator secara tepat waktu",
+            "kpi": "Komplain <24 jam  terselesaikan",
+            "workNote": "",
+            "weight": 20
+          }
+        ]
+      },
+      "updatedAt": "2026-07-01T00:00:00.000Z",
+      "updatedBy": "SPV / Manager (Spreadsheet)"
+    }
+  ],
+  "picKpiSubmissions": [],
+  "picAttendance": [],
+  "operationalSettings": {
+    "dailyStudioHoursTarget": 23,
+    "updatedAt": "",
+    "updatedBy": "PIC"
+  },
+  "ujrohSettings": {
+    "Karyawan": { "basis": "per_hour", "rate": 0 },
+    "Freelance": { "basis": "per_hour", "rate": 15000 },
+    "Training": { "basis": "per_hour", "rate": 0 },
+    "updatedAt": "",
+    "updatedBy": "SPV / Manager"
+  },
+  "ujrohHistory": [],
+  "accountHealthRecords": [],
+  "storeProductRecords": [],
+  "storeRatingRecords": [],
+  "picQrAttendanceSettings": [],
+  "operationalRequests": [],
+  "campaignEvents": [],
+  "campaignCalendarDays": [],
+  "campaignConditionalItems": [],
+  "studios": [
+    {
+      "id": "studio-1",
+      "name": "Studio 1",
+      "status": "Aktif",
+      "dailyHoursTarget": 23,
+      "createdAt": "",
+      "updatedAt": ""
+    },
+    {
+      "id": "studio-2",
+      "name": "Studio 2",
+      "status": "Aktif",
+      "dailyHoursTarget": 23,
+      "createdAt": "",
+      "updatedAt": ""
+    }
+  ],
+  "scheduleReminderSettings": {
+    "enabled": false,
+    "sendTime": "18:00",
+    "subjectTemplate": "Pengingat Jadwal Live Besok · {tanggal}",
+    "bodyTemplate": "Halo {nama},\n\nIni pengingat jadwal live Anda untuk besok ({tanggal}).\n\n{jadwal}\n\nTarget GMV efektif: {target_gmv}\nTarget durasi efektif: {target_durasi}\nCampaign: {campaign}\n\nMohon hadir dan lakukan absensi sesuai jadwal.\n\nCiomy Live Operations",
+    "updatedAt": "",
+    "updatedBy": "PIC"
+  },
+  "scheduleReminderLogs": [],
+  "cleaningDutySchedules": [],
+  "cleaningDutyReports": [],
+  "liveReportDrafts": [],
+  "studioControlHistory": [],
+  "performanceAssessments": [],
+  "hostViolations": [],
+  "assetLoanCodes": [],
+  "assetLoans": [],
+  "strategyCalendarAccess": {
+    "accessLogs": []
+  },
+  "notificationDismissals": {},
+  "migrations": {
+    "dataReset": {
+      "version": "v19.37-reset-1",
+      "completedAt": "2026-09-23T02:32:57.425Z",
+      "backupFile": "ciomy-reset-2026-09-23T02-32-57-337Z.json",
+      "backupStored": true,
+      "before": {
+        "schedules": 811,
+        "attendance": 0,
+        "presenceRecords": 0,
+        "liveReports": 0,
+        "liveReportDrafts": 0,
+        "platformImports": 2,
+        "handoverHistory": 0,
+        "returnRequests": 2,
+        "picAttendance": 0,
+        "scheduleReminderLogs": 0,
+        "kpiSubmissions": 2,
+        "picKpiSubmissions": 2,
+        "performanceAssessments": 0,
+        "hostViolations": 0,
+        "accountHealthRecords": 0,
+        "storeProductRecords": 0,
+        "storeRatingRecords": 0,
+        "operationalRequests": 0,
+        "campaignEvents": 0,
+        "assetLoans": 0
+      },
+      "after": {
+        "schedules": 0,
+        "attendance": 0,
+        "presenceRecords": 0,
+        "liveReports": 0,
+        "liveReportDrafts": 0,
+        "platformImports": 0,
+        "handoverHistory": 0,
+        "returnRequests": 2,
+        "picAttendance": 0,
+        "scheduleReminderLogs": 0,
+        "kpiSubmissions": 0,
+        "picKpiSubmissions": 0,
+        "performanceAssessments": 0,
+        "hostViolations": 0,
+        "accountHealthRecords": 0,
+        "storeProductRecords": 0,
+        "storeRatingRecords": 0,
+        "operationalRequests": 0,
+        "campaignEvents": 0,
+        "assetLoans": 0
+      }
+    }
+  }
+}

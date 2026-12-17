@@ -1,0 +1,23 @@
+# Opsional. Cocokkan label dan namespace Traefik sebelum menerapkan.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ciomy-dari-traefik
+  namespace: ciomy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ciomy-live
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 3000
+          protocol: TCP

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#bf0a0f" />
+  <title>Absensi QR PIC · Ciomy</title>
+  <link rel="icon" href="assets/ciomy-logo.png" />
+  <link rel="apple-touch-icon" href="assets/ciomy-logo.png" />
+  <link rel="stylesheet" href="pic-clock.css?v=19.0" />
+</head>
+<body>
+  <main class="clock-shell">
+    <section class="clock-card" aria-live="polite">
+      <header class="clock-brand">
+        <img src="assets/ciomy-logo.png" alt="Logo Ciomy" />
+        <div><strong>Absensi PIC</strong><span>Clock In & Clock Out melalui QR</span></div>
+      </header>
+
+      <div id="clockLoading" class="clock-loading"><span></span><p>Menghubungkan ke dashboard Ciomy…</p></div>
+
+      <div id="clockContent" hidden>
+        <section class="pic-identity">
+          <div id="clockAvatar" class="pic-avatar">P</div>
+          <div><span>PIC terdaftar</span><h1 id="clockPicName">PIC</h1><p id="clockDate">—</p></div>
+        </section>
+
+        <section class="live-time"><span>Waktu server WIB</span><strong id="clockNow">--:--:--</strong><small>Absensi dicatat menggunakan waktu server, bukan jam HP.</small></section>
+
+        <section id="clockStatus" class="attendance-status"></section>
+
+        <label id="holidayOption" class="holiday-option">
+          <input id="forceHoliday" type="checkbox" />
+          <span><strong>Hari Libur / Tanggal Merah</strong><small>Aktifkan sebelum Clock In. Seluruh durasi akan dihitung lembur.</small></span>
+        </label>
+
+        <button id="clockActionButton" class="clock-action" type="button">Proses Absensi</button>
+        <p id="clockMessage" class="clock-message" role="status"></p>
+
+        <section class="device-note">
+          <span>Perangkat terikat</span>
+          <strong id="clockDeviceUsage">0/1 perangkat</strong>
+          <p>Browser di HP ini akan dikenali sebagai satu perangkat. Jangan menghapus data situs/browser agar identitas perangkat tetap sama.</p>
+        </section>
+      </div>
+
+      <div id="clockError" class="clock-error" hidden>
+        <strong>QR tidak dapat digunakan</strong>
+        <p id="clockErrorText">Periksa koneksi Wi-Fi dan QR yang dipindai.</p>
+        <button id="clockRetryButton" type="button">Coba Lagi</button>
+      </div>
+
+      <footer>CIOMY · Sistem Operasional Live Streaming</footer>
+    </section>
+  </main>
+  <script src="pic-clock.js?v=19.1" defer></script>
+</body>
+</html>

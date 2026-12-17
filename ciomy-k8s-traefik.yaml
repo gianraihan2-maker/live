@@ -1,0 +1,14 @@
+http:
+  routers:
+    ciomy:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - websecure
+      service: ciomy
+      tls: {}
+
+  services:
+    ciomy:
+      loadBalancer:
+        servers:
+          - url: "http://ciomy:3000"

@@ -1,0 +1,190 @@
+# Ciomy Live | satu aplikasi Node.js di belakang Traefik
+# Ganti image dan kedua kemunculan ciomy.example.com, atau pakai k8s/render.sh.
+# Siapkan Secret ciomy-runtime dan ciomy-tls di namespace ciomy sebelum deploy.
+# PVC memakai StorageClass default. Pertahankan PVC saat mengganti image.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ciomy
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ciomy-config
+  namespace: ciomy
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  CIOMY_PRODUCTION: "true"
+  CIOMY_ONLINE_ONLY: "true"
+  CIOMY_TRUST_PROXY: "true"
+  CIOMY_REQUIRE_HTTPS: "true"
+  CIOMY_DATA_DIR: "/var/lib/ciomy/data"
+  CIOMY_RESET_BACKUP_DIR: "/var/lib/ciomy/backups"
+  CIOMY_DISABLE_SCHEDULED_BACKUP: "false"
+  HOME: "/tmp"
+  TMPDIR: "/tmp"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ciomy-storage
+  namespace: ciomy
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # Tambahkan storageClassName di sini jika cluster tidak punya kelas default.
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ciomy-live
+  namespace: ciomy
+  labels:
+    app.kubernetes.io/name: ciomy-live
+spec:
+  # Satu penulis untuk state.json, sesi, antrean dan tugas terjadwal.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ciomy-live
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ciomy-live
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      # Aktifkan untuk registry privat yang membutuhkan kredensial.
+      # imagePullSecrets:
+      #   - name: ciomy-registry
+      containers:
+        - name: ciomy
+          image: registry.example.com/ciomy/live07:19.83.30-k8s.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          envFrom:
+            # DB_* hanya untuk MySQL. Biarkan seluruh DB_* absen untuk JSON.
+            - secretRef:
+                name: ciomy-runtime
+            - configMapRef:
+                name: ciomy-config
+          env:
+            # Kunci ini wajib ada agar instalasi baru tidak memakai kode bawaan.
+            - name: CIOMY_FREE_STOCK_ACCESS_CODE
+              valueFrom:
+                secretKeyRef:
+                  name: ciomy-runtime
+                  key: CIOMY_FREE_STOCK_ACCESS_CODE
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: storage
+              mountPath: /var/lib/ciomy
+            - name: temporary
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+              ephemeral-storage: 512Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+              ephemeral-storage: 1Gi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            timeoutSeconds: 5
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            timeoutSeconds: 8
+            periodSeconds: 20
+            failureThreshold: 5
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: ciomy-storage
+        - name: temporary
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ciomy-live
+  namespace: ciomy
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ciomy-live
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
+---
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ciomy-live
+  namespace: ciomy
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+
+spec:
+  ingressClassName: traefik
+
+  tls:
+    - hosts:
+        - liveciomy.my.id
+      secretName: ciomy-tls
+
+  rules:
+    - host: liveciomy.my.id
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ciomy-live
+                port:
+                  number: 80

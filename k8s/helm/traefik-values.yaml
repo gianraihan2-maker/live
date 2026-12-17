@@ -1,0 +1,31 @@
+# Hanya untuk Traefik baru. Pengaturan ini berlaku pada seluruh entrypoint.
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik
+providers:
+  kubernetesIngress:
+    enabled: true
+    ingressClass: traefik
+  kubernetesCRD:
+    enabled: false
+ingressRoute:
+  dashboard:
+    enabled: false
+service:
+  spec:
+    type: LoadBalancer
+ports:
+  web:
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    transport:
+      respondingTimeouts:
+        # Waktu untuk menerima unggahan dan menjaga aliran SSE /api/events.
+        readTimeout: 180s
+        writeTimeout: 0s

@@ -1,0 +1,8 @@
+# Data operasional dan rahasia selalu disimpan di luar repository/deploy.
+data/state.json
+data/.host-password-vault.key
+data/private-email-config.json
+data/private-whatsapp-config.json
+.env
+.env.*
+!.env.hostinger.example

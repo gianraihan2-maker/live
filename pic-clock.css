@@ -1,0 +1,145 @@
+:root {
+  color-scheme: light;
+  --red: #bf0a0f;
+  --yellow: #ffcc29;
+  --ink: #291e1c;
+  --muted: #756863;
+  --line: #eadeda;
+  --success: #1f7541;
+  --danger: #a72027;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; margin: 0; }
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 15% 10%, rgba(255,204,41,.28), transparent 28%),
+    radial-gradient(circle at 90% 90%, rgba(191,10,15,.18), transparent 32%),
+    #f7f1ee;
+}
+button, input { font: inherit; }
+.clock-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+}
+.clock-card {
+  width: min(470px, 100%);
+  overflow: hidden;
+  border: 1px solid rgba(87,53,44,.12);
+  border-radius: 28px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 28px 75px rgba(68,38,30,.18);
+}
+.clock-brand {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  padding: 18px 20px;
+  color: #fff;
+  background: linear-gradient(120deg, #a8070c, var(--red));
+}
+.clock-brand img { width: 48px; height: 48px; object-fit: contain; border-radius: 13px; background: #fff; }
+.clock-brand strong, .clock-brand span { display: block; }
+.clock-brand strong { font-size: 16px; }
+.clock-brand span { margin-top: 3px; color: rgba(255,255,255,.75); font-size: 11px; }
+#clockContent { padding: 20px; }
+.pic-identity { display: flex; gap: 14px; align-items: center; }
+.pic-avatar {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(145deg, var(--red), #750408);
+  box-shadow: 0 10px 25px rgba(191,10,15,.22);
+  font-size: 25px;
+  font-weight: 900;
+}
+.pic-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.pic-identity span, .pic-identity h1, .pic-identity p { margin: 0; }
+.pic-identity span { color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.pic-identity h1 { margin-top: 4px; font-size: 23px; line-height: 1.15; }
+.pic-identity p { margin-top: 5px; color: var(--muted); font-size: 12px; }
+.live-time {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fffaf7;
+  text-align: center;
+}
+.live-time span { color: var(--muted); font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.live-time strong { font-variant-numeric: tabular-nums; font-size: clamp(36px, 11vw, 52px); line-height: 1; }
+.live-time small { color: var(--muted); font-size: 10px; }
+.attendance-status {
+  display: grid;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.attendance-status > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.attendance-status span { color: var(--muted); }
+.attendance-status strong { text-align: right; }
+.status-pill { justify-self: start; padding: 6px 10px; border-radius: 999px; color: #7b5400; background: #fff1bd; font-size: 10px; font-weight: 900; }
+.status-pill.is-in { color: #1b6338; background: #e5f6eb; }
+.status-pill.is-done { color: #5d514d; background: #eee9e7; }
+.holiday-option {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+.holiday-option input { width: 20px; height: 20px; flex: none; accent-color: var(--red); }
+.holiday-option strong, .holiday-option small { display: block; }
+.holiday-option strong { font-size: 12px; }
+.holiday-option small { margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.clock-action {
+  width: 100%;
+  min-height: 58px;
+  margin-top: 15px;
+  border: 0;
+  border-radius: 17px;
+  color: #fff;
+  background: linear-gradient(120deg, #9f060b, var(--red));
+  box-shadow: 0 13px 26px rgba(191,10,15,.24);
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.clock-action.is-out { color: #2f2000; background: linear-gradient(120deg, #f3b900, var(--yellow)); box-shadow: 0 13px 26px rgba(211,155,0,.22); }
+.clock-action:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.clock-message { min-height: 18px; margin: 10px 0 0; color: var(--success); font-size: 11px; font-weight: 800; text-align: center; }
+.clock-message.is-error { color: var(--danger); }
+.device-note { margin-top: 14px; padding: 13px 14px; border-radius: 15px; background: #f3efed; }
+.device-note span, .device-note strong { display: block; }
+.device-note span { color: var(--muted); font-size: 10px; }
+.device-note strong { margin-top: 3px; font-size: 12px; }
+.device-note p { margin: 7px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.clock-loading, .clock-error { min-height: 400px; display: grid; place-items: center; align-content: center; gap: 12px; padding: 32px; text-align: center; }
+.clock-loading span { width: 38px; height: 38px; border: 4px solid #eadeda; border-top-color: var(--red); border-radius: 999px; animation: spin .8s linear infinite; }
+.clock-loading p, .clock-error p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.clock-error strong { font-size: 20px; }
+.clock-error button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 13px; color: #fff; background: var(--red); font-weight: 850; }
+.clock-card footer { padding: 13px 20px 17px; color: #9a8e89; font-size: 9px; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 420px) {
+  .clock-shell { padding-inline: 0; }
+  .clock-card { min-height: 100dvh; border: 0; border-radius: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .clock-loading span { animation: none; } }
