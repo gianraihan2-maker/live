@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -28,7 +27,6 @@ jobs:
       # ==============================
       # CHECKOUT SOURCE CODE
       # ==============================
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,7 +35,6 @@ jobs:
       # ==============================
       # SETUP NODE JS
       # ==============================
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -47,7 +44,6 @@ jobs:
       # ==============================
       # CHECK PRIVATE FILES
       # ==============================
-
       - name: Validate project
         shell: bash
         run: |
@@ -70,28 +66,24 @@ jobs:
       # ==============================
       # INSTALL DEPENDENCIES
       # ==============================
-
       - name: Install dependencies
         run: npm ci
 
       # ==============================
       # TEST APPLICATION
       # ==============================
-
       - name: Run application tests
         run: npm test
 
       # ==============================
       # BUILD APPLICATION
       # ==============================
-
       - name: Build application
         run: npm run build
 
       # ==============================
       # INSTALL SSH PASSWORD CLIENT
       # ==============================
-
       - name: Install SSH client
         run: |
           sudo apt-get update -qq
@@ -100,7 +92,6 @@ jobs:
       # ==============================
       # GENERATE VPS DEPLOYMENT SCRIPT
       # ==============================
-
       - name: Prepare deployment script
         shell: bash
         run: |
@@ -131,10 +122,10 @@ jobs:
             exit 1
           fi
 
-          if ! grep -Eq '^CIOMY_FREE_STOCK_ACCESS_CODE=[^[:space:]]' "$ENV_FILE"; then
-            echo "ERROR: Kode akses gudang belum diisi."
-            exit 1
-          fi
+          CLEAN_ENV="$(mktemp)"
+          trap 'rm -f "$CLEAN_ENV"' EXIT
+          chmod 600 "$CLEAN_ENV"
+          tr -d '\r' < "$ENV_FILE" > "$CLEAN_ENV"
 
           # CHECK TRAEFIK
 
@@ -217,7 +208,7 @@ jobs:
           echo "Synchronizing environment..."
 
           kubectl -n ciomy create secret generic ciomy-runtime \
-            --from-env-file="$ENV_FILE" \
+            --from-env-file="$CLEAN_ENV" \
             --dry-run=client \
             -o yaml |
             kubectl -n ciomy apply \
@@ -258,16 +249,13 @@ jobs:
 
           echo "Image: $IMAGE"
           echo "Domain: https://$DOMAIN"
-
           SCRIPT
 
       # ==============================
       # SSH PASSWORD AND AUTO SYNC
       # ==============================
-
       - name: Deploy source code to VPS
         shell: bash
-
         env:
           VPS: ${{ secrets.VPS_HOST }}
           LOGIN: ${{ secrets.VPS_USER }}
@@ -275,7 +263,6 @@ jobs:
           KNOWN_HOST: ${{ secrets.VPS_KNOWN_HOST }}
           PORT: ${{ vars.VPS_PORT || '22' }}
           GH_TOKEN: ${{ github.token }}
-
         run: |
           set -euo pipefail
 
@@ -340,7 +327,6 @@ jobs:
       # ==============================
       # HEALTH CHECK WEBSITE
       # ==============================
-
       - name: Check production website
         shell: bash
         run: |
@@ -358,7 +344,6 @@ jobs:
       # ==============================
       # SUCCESS NOTIFICATION
       # ==============================
-
       - name: Deployment successful
         if: success()
         run: |
