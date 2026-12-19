@@ -2110,7 +2110,7 @@
       throw error;
     } finally { window.clearTimeout(timer); }
   };
-  const saveState = (eventType = 'state-updated') => {
+  const saveState = (eventType = 'state-updated', studioAccountChanges) => {
     synchronizeClientGmvTargets();
     if (!serverMode && !cloudSyncMode) {
       persistLocalState();
@@ -2130,7 +2130,7 @@
       .then(() => token === session?.token && requestJson('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authorizationHeaders() },
-        body: JSON.stringify({ state: snapshot, source: clientId, expectedVersion: cloudStateVersion })
+        body: JSON.stringify({ state: snapshot, studioAccountChanges, source: clientId, expectedVersion: cloudStateVersion })
       }))
       .then(result => {
         if (!result || token !== session?.token) return false;
@@ -2670,9 +2670,10 @@
   };
   const canonicalLiveAccountReference = (value, index = canonicalLiveAccountIndex(), studioName = '') => {
     const source = value && typeof value === 'object' ? value : {};
-    const accountId = String(source.accountId || source.id || '').trim();
+    const accountId = String(source.accountId || source.liveAccountId || source.id || '').trim();
     const identity = accountIdentityParts(source);
     let canonical = accountId ? index.byId.get(accountId) : null;
+    if (!canonical && (source.accountId || source.liveAccountId)) return source;
     const studio = String(studioName || source.studio || source.fromStudio || '').trim();
     if (!canonical && identity.key) canonical = (studio && index.byStudioIdentity.get(`${studio}::${identity.key}`)) || index.byIdentity.get(identity.key) || null;
     if (!canonical && identity.nameKey && !identity.platform) {
@@ -19031,7 +19032,11 @@
   $$('[data-close-studio-modal]').forEach(el=>el.addEventListener('click',()=>closeModal(studioModal)));
   $('#studioAccountPicker')?.addEventListener('change',updateStudioAccountAssignmentSummary);
   $('#studioDailyHoursTarget')?.addEventListener('input',updateStudioAccountAssignmentSummary);
-  $('#studioForm')?.addEventListener('submit',event=>{
+  $('#studioForm')?.addEventListener('submit',async event=>{
+    const oldStudio=new Map(
+      state.liveAccounts.map(x=>[x.id,x.studio||''])
+    );
+
     event.preventDefault();
     const id=$('#studioId').value;
     const previous=id?state.studios.find(item=>item.id===id):null;
@@ -19066,7 +19071,16 @@
     if(!state.liveSessions[studio.name])state.liveSessions[studio.name]={active:false,reserved:false,status:'Tidak Aktif',accounts:[],segmentBaseline:{},segmentOrderBaseline:{}};
     if(!state.handoverQueues[studio.name])state.handoverQueues[studio.name]=[];
     if(!(studio.name in state.returnRequests))state.returnRequests[studio.name]=null;
-    saveState('studio-config-updated');renderAllPic();renderPublicStudios();closeModal(studioModal);
+    
+    const moves=state.liveAccounts.map(x=>({
+      id:x.id,
+      from:oldStudio.get(x.id),
+      to:x.studio||''
+    })).filter(x=>x.from!==x.to);
+
+    if(await saveState('studio-config-updated',moves)===false)
+      return;
+    renderAllPic();renderPublicStudios();closeModal(studioModal);
     showToast(id?'Studio dan akun terhubung berhasil diperbarui.':'Studio baru dan pembagian akun tersimpan.');
   });
 
@@ -19190,23 +19204,144 @@
   document.addEventListener('click',event=>{const button=event.target.closest('[data-open-studio-control]');if(!button)return;openStudioControlModal(button.dataset.openStudioControl,button.dataset.studioControlAction||'repair-live-off');});
   const accountModal = $('#accountModal');
   const syncAccountPlatformChoice=()=>{$$('[data-account-platform-choice]').forEach(button=>button.classList.toggle('is-selected',button.dataset.accountPlatformChoice===$('#accountPlatform')?.value));$$('[data-static-platform-icon]').forEach(node=>{node.innerHTML=platformBrandLogoHtml(platformBrandKind(node.dataset.staticPlatformIcon));});};
-  const resetAccountForm = () => { $('#accountForm').reset(); $('#accountId').value = ''; renderStudioSelectors(); $('#accountStudio').value = activeStudioNames()[0] || ''; $('#accountStatus').value = 'Aktif'; ['accountDailyHoursTarget','accountMonthlyHoursTarget','accountDailyGmvTarget','accountMonthlyGmvTarget'].forEach(id => { if ($(`#${id}`)) $(`#${id}`).value = ''; }); $('#accountFormError').textContent = ''; $('#accountModalTitle').textContent = 'Tambah Akun Live'; syncAccountPlatformChoice(); };
+  const resetAccountForm = () => { editingPic=null; clearFormDraft('accountForm'); $('#accountForm').reset(); $('#accountId').value = ''; renderStudioSelectors(); $('#accountStudio').value = activeStudioNames()[0] || ''; $('#accountStatus').value = 'Aktif'; ['accountDailyHoursTarget','accountMonthlyHoursTarget','accountDailyGmvTarget','accountMonthlyGmvTarget'].forEach(id => { if ($(`#${id}`)) $(`#${id}`).value = ''; }); $('#accountFormError').textContent = ''; $('#accountModalTitle').textContent = 'Tambah Akun Live'; syncAccountPlatformChoice(); };
   $('#addAccountButton').addEventListener('click', () => { resetAccountForm(); openModal(accountModal); });
   $$('[data-close-account-modal]').forEach(el => el.addEventListener('click', () => closeModal(accountModal)));
   $$('[data-account-platform-choice]').forEach(button=>button.addEventListener('click',()=>{if($('#accountPlatform'))$('#accountPlatform').value=button.dataset.accountPlatformChoice||'Shopee';syncAccountPlatformChoice();}));
-  $('#accountForm').addEventListener('submit', event => {
+  
+  let editingPic=null, busyPic=false;
+
+  async function commitPicAccount(op,data){
+    if(busyPic)
+      throw Error('Tunggu proses sebelumnya.');
+
+    busyPic=true;
+
+    const token=session?.token;
+
+    try{
+      const job=saveQueue.catch(()=>{}).then(async()=>{
+
+        if(!token||token!==session?.token)
+          throw Error('Login ulang sebagai PIC.');
+
+        const {response,payload:p}=await requestJson(
+          '/api/pic/live-accounts/'+op,{
+            method:'POST',
+            headers:{
+              'Content-Type':'application/json',
+              ...authorizationHeaders()
+            },
+            body:JSON.stringify({
+              ...data,
+              source:clientId
+            })
+          }
+        );
+
+        if(token!==session?.token)
+          throw Error('Sesi berubah.');
+
+        if(!response.ok || !p?.ok)
+          throw Error(p?.message||'Gagal menyimpan akun.');
+
+        const rows=p.state?.liveAccounts;
+
+        if(!p.id ||
+          p.action!==op ||
+          (data.id && p.id!==data.id) ||
+          !Array.isArray(rows) ||
+          !matchesSession(p.state.access))
+          throw Error('Konfirmasi akun belum lengkap.');
+
+        const row=rows.find(x=>String(x.id)===p.id);
+
+        if(op==='delete'?row:row?.name!==data.account.name)
+          throw Error('Periksa ulang daftar akun.');
+
+        if(cloudSyncMode && Number(p.version)<cloudStateVersion)
+          return;
+
+        if(p.version)
+          cloudStateVersion=Math.max(
+            cloudStateVersion,
+            Number(p.version)
+          );
+
+        applyIncomingState(p.state);
+      });
+
+      saveQueue=job.then(()=>true,()=>false);
+
+      await job;
+
+      clearFormDraft('accountForm');
+
+    }catch(e){
+      if(token===session?.token)
+        await loadRoleState().catch(()=>{});
+
+      throw e;
+    }finally{
+      busyPic=false
+    }
+  }
+
+  $('#accountForm').addEventListener('submit', async event => {
+
     event.preventDefault();
     const id = $('#accountId').value;
     const previous = state.liveAccounts.find(item => String(item.id) === String(id));
     const optionalNumber = id => { const raw = $(`#${id}`)?.value; if (raw === '' || raw == null) return null; const value = Number(raw); return Number.isFinite(value) ? value : null; };
     const account = { ...(previous || {}), id: id || `a${Date.now()}`, name: $('#accountName').value.trim(), platform: $('#accountPlatform').value, studio: $('#accountStudio').value, status: $('#accountStatus').value,
       dailyHoursTarget: optionalNumber('accountDailyHoursTarget'), monthlyHoursTarget: optionalNumber('accountMonthlyHoursTarget'),
-      dailyGmvTarget: Math.max(0, optionalNumber('accountDailyGmvTarget') || 0), monthlyGmvTarget: Math.max(0, optionalNumber('accountMonthlyGmvTarget') || 0) };
+      dailyGmvTarget: parseMoneyValueClient($('#accountDailyGmvTarget').value), monthlyGmvTarget: parseMoneyValueClient($('#accountMonthlyGmvTarget').value) };
     if (!account.name) { $('#accountFormError').textContent = 'Nama akun wajib diisi.'; return; }
-    if (state.liveAccounts.some(item => item.id !== id && item.name.toLowerCase() === account.name.toLowerCase())) { $('#accountFormError').textContent = 'Nama akun sudah tersedia.'; return; }
+    if (state.liveAccounts.some(item => String(item.id) !== id && item.name.toLowerCase() === account.name.toLowerCase())) { $('#accountFormError').textContent = 'Nama akun sudah tersedia.'; return; }
     if (account.dailyHoursTarget != null && (account.dailyHoursTarget < 0 || account.dailyHoursTarget > 24)) { $('#accountFormError').textContent = 'Durasi harian harus antara 0 sampai 24 jam.'; return; }
     if (account.monthlyHoursTarget != null && (account.monthlyHoursTarget < 0 || account.monthlyHoursTarget > 744)) { $('#accountFormError').textContent = 'Durasi bulanan harus antara 0 sampai 744 jam.'; return; }
     if (account.dailyGmvTarget < 0 || account.monthlyGmvTarget < 0) { $('#accountFormError').textContent = 'Target GMV tidak boleh kurang dari nol.'; return; }
+
+    if(onlineApiMode()||location.protocol!=='file:'){
+      if(busyPic) return;
+
+      const btn=$('#accountForm').querySelector('[type=submit]');
+
+      btn.disabled=true;
+
+      try{
+        delete account.id;
+
+        await commitPicAccount(
+          id?'update':'create',
+          id?{id,account,expected:editingPic}:{account}
+        );
+
+        closeModal(accountModal);
+
+        if(!id){
+          $('#liveAccountSearch').value='';
+
+          for(const f of ['Platform','Studio','Status'])
+            $('#liveAccount'+f+'Filter').value='all';
+
+          accountListPagination.page=Math.ceil(
+            state.liveAccounts.length/accountListPagination.pageSize
+          )||1;
+
+          renderAllPic();
+        }
+
+        showToast('Akun live berhasil disimpan.');
+
+      }catch(e){
+        $('#accountFormError').textContent=e.message
+      }finally{
+        btn.disabled=false
+      }
+
+      return;
+    }
     state.liveAccounts = id ? state.liveAccounts.map(item => item.id === id ? account : item) : [...state.liveAccounts, account];
     saveState(); renderAllPic(); closeModal(accountModal); showToast('Akun live berhasil disimpan.');
   });
@@ -19456,12 +19591,53 @@
     if(deleteStudio){const studio=state.studios.find(item=>item.id===deleteStudio.dataset.deleteStudio);if(!studio)return;if(['Studio 1','Studio 2'].includes(studio.name)){showToast('Studio 1 dan Studio 2 adalah studio utama dan tidak dapat dihapus.');return;}if(state.liveSessions?.[studio.name]?.active){showToast('Studio sedang LIVE dan tidak dapat dihapus.');return;}const accountCount=state.liveAccounts.filter(item=>item.studio===studio.name).length;const scheduleCount=state.schedules.filter(item=>item.studio===studio.name).length;if(accountCount||scheduleCount){showToast(`Pindahkan ${accountCount} akun dan ${scheduleCount} jadwal terlebih dahulu. Data tidak dihapus.`);return;}openConfirm(`Hapus ${studio.name}?`,'Studio kosong akan dihapus. Data akun, jadwal, dan riwayat tetap dipertahankan.',()=>{state.studios=state.studios.filter(item=>item.id!==studio.id);delete state.liveSessions[studio.name];delete state.handoverQueues[studio.name];delete state.returnRequests[studio.name];saveState('studio-deleted');renderAllPic();showToast('Studio kosong dihapus; data lainnya tetap aman.');});return;}
     const editAccount = event.target.closest('[data-edit-account]');
     if (editAccount) {
-      const account = state.liveAccounts.find(item => item.id === editAccount.dataset.editAccount); if (!account) return;
-      resetAccountForm(); $('#accountId').value = account.id; $('#accountName').value = account.name; $('#accountPlatform').value = account.platform; syncAccountPlatformChoice(); $('#accountStudio').value = account.studio; $('#accountStatus').value = account.status;
+      const account = state.liveAccounts.find(item => String(item.id) === editAccount.dataset.editAccount); if (!account) return;
+      resetAccountForm(); editingPic=clone(account); $('#accountId').value = account.id; $('#accountName').value = account.name; $('#accountPlatform').value = account.platform; syncAccountPlatformChoice(); 
+      const select=$('#accountStudio');
+
+      if(account.studio &&
+        ![...select.options].some(x=>x.value===account.studio))
+        select.add(new Option(account.studio,account.studio));
+
+      select.value=account.studio||'';
+       $('#accountStatus').value = account.status;
       $('#accountDailyHoursTarget').value = account.dailyHoursTarget ?? ''; $('#accountMonthlyHoursTarget').value = account.monthlyHoursTarget ?? ''; $('#accountDailyGmvTarget').value = formatMoneyInputValue(account.dailyGmvTarget); $('#accountMonthlyGmvTarget').value = formatMoneyInputValue(account.monthlyGmvTarget);
       $('#accountModalTitle').textContent = 'Edit Akun Live'; openModal(accountModal); return;
     }
     const deleteAccount = event.target.closest('[data-delete-account]');
+    if(deleteAccount && (onlineApiMode()||location.protocol!=='file:')){
+
+      const id=deleteAccount.dataset.deleteAccount;
+
+      const row=state.liveAccounts.find(
+        x=>String(x.id)===id
+      );
+
+      if(!row||busyPic) return;
+
+      const expected=clone(row);
+
+      openConfirm(
+        'Hapus '+row.name+'?',
+        'Riwayat GMV tetap ada. Target perusahaan akan dihitung ulang.',
+        async()=>{
+
+          if(busyPic) return;
+
+          try{
+            await commitPicAccount('delete',{id,expected});
+
+            showToast('Akun live berhasil dihapus.');
+
+          }catch(e){
+            showToast(e.message)
+          }
+        }
+      );
+
+      return;
+    }
+
     if (deleteAccount) { openConfirm('Hapus akun live ini?', 'Akun tidak akan lagi tersedia pada pilihan absensi host.', () => { state.liveAccounts = state.liveAccounts.filter(item => item.id !== deleteAccount.dataset.deleteAccount); saveState(); renderAllPic(); showToast('Akun live berhasil dihapus.'); }); }
   });
 

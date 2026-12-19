@@ -555,9 +555,10 @@ function canonicalLiveAccountIndex(liveAccounts = []) {
 
 function canonicalLiveAccountReference(value, index, studioName = '') {
   const source = value && typeof value === 'object' ? value : {};
-  const accountId = String(source.accountId || source.id || '').trim();
+  const accountId = String(source.accountId || source.liveAccountId || source.id || '').trim();
   const identity = accountIdentityParts(source);
   let canonical = accountId ? index.byId.get(accountId) : null;
+    if (!canonical && (source.accountId || source.liveAccountId)) return source;
   const studio = String(studioName || source.studio || source.fromStudio || '').trim();
   if (!canonical && identity.key) canonical = (studio && index.byStudioIdentity.get(`${studio}::${identity.key}`)) || index.byIdentity.get(identity.key) || null;
   if (!canonical && identity.nameKey && !identity.platform) {
@@ -598,7 +599,7 @@ function normalizeLiveSessionAccountReferences(live, index, studioName = '') {
 function normalizeAttendanceAccountReferences(attendance, index) {
   const source = attendance && typeof attendance === 'object' ? attendance : {};
   const ids = Array.isArray(source.selectedAccountIds) ? source.selectedAccountIds.map(value => String(value || '').trim()).filter(Boolean) : [];
-  if (!ids.length) return source;
+  if (!ids.length || ids.some(id=>!index.byId.has(id))) return source;
   const accounts = ids.map(id => canonicalLiveAccountReference({ accountId: id }, index)).filter(item => item.accountId);
   if (!accounts.length) return source;
   return { ...source, accountName: accounts.map(item => item.accountName).filter(Boolean).join(', '), platform: [...new Set(accounts.map(item => item.platform).filter(Boolean))].join(', ') };
@@ -3278,6 +3279,39 @@ async function mutate(request, env, session, path) {
   const body = await request.json().catch(() => ({}));
   const current = await readState(env);
   let state = preservePrivateFields(current.state, current.state);
+  const opPic=path.split('/').pop();
+
+  if(['create','update','delete'].includes(opPic)
+    && path==='/api/pic/live-accounts/'+opPic){
+
+    if(role!=='pic'||request.method!=='POST')
+      return bad('Akses khusus PIC.',403);
+
+    let id;
+
+    try {
+      id=picAccountChange(state,opPic,body)
+    }
+    catch(e){
+      return bad(e.message,e.accountStatus||400)
+    }
+
+    const version=await writeStateIfVersion(
+      env,state,current.version
+    );
+
+    if(!version)
+      return bad('Data berubah. Coba lagi.',409);
+
+    return json({
+      ok:true,
+      id,
+      action:opPic,
+      version,
+      state:projectedState(state,session)
+    });
+  }
+
   let result = null;
   let obsoleteMediaKey = '';
   if (path === '/api/pic/account-health/save' && body.pointRecordType) {
@@ -5795,6 +5829,8 @@ async function handle(request, env) {
     const role = String(session.role || '').toLowerCase();
     let next;
     if (role === 'pic') {
+      if(!keepPicAccounts(current.state,incoming,body.studioAccountChanges))
+        return bad('Akun berubah atau sedang live. Buka kembali studio.',409);
       next = mergeWorkerPicUpdate(current.state, incoming);
       if (!next) return bad('Data PIC tidak lengkap untuk disimpan.', 400);
     } else if (role === 'host') {
@@ -5836,3 +5872,121 @@ export default {
     }
   }
 };
+
+function picBusy(s,id){
+  return Object.values(s.liveSessions||{}).some(l=>
+    (l?.active||l?.reserved||(l?.status==='Istirahat' && Date.parse(l.breakUntil)>Date.now())) &&
+    [l.accountId,...(l.selectedAccountIds||[]),
+    ...(l.accounts||[]).map(x=>x.accountId||x.id)].some(v=>String(v)===String(id)));
+}
+
+function picAccountChange(s,op,b) {
+  const fail=(msg,status=400)=>{
+    throw Object.assign(Error(msg),{accountStatus:status})
+  };
+
+  const rows=s.liveAccounts;
+  const id=String(b?.id||'');
+
+  if(op==='create' && id)
+    fail('ID baru dibuat server.');
+
+  const old=id && rows.find(x=>String(x.id)===id);
+
+  const fields=[
+    'name','platform','studio','status',
+    'dailyHoursTarget','monthlyHoursTarget',
+    'dailyGmvTarget','monthlyGmvTarget'
+  ];
+
+  if(op!=='create'){
+    if(!old)
+      fail('Akun sudah tidak ada.',404);
+
+    if(fields.some(k=>(old[k]??null)!==(b.expected?.[k]??null)))
+      fail('Data berubah. Buka kembali akun ini.',409);
+
+    if(picBusy(s,id) && (
+      op==='delete'||
+      fields.slice(0,4).some(k=>old[k]!==b.account?.[k])
+    ))
+      fail('Selesaikan sesi live akun ini dahulu.',409);
+
+    if(op==='delete'){
+      rows.splice(rows.indexOf(old),1);
+      return id;
+    }
+  }
+
+  const a=Object.fromEntries(
+    fields.map(k=>[k,b?.account?.[k]])
+  );
+
+  a.name=typeof a.name==='string'?a.name.trim():'';
+
+  if(!a.name)
+    fail('Nama akun wajib diisi.');
+
+  if(rows.some(x=>
+    x!==old &&
+    x.name.trim().toLowerCase()===a.name.toLowerCase()
+  ))
+    fail('Nama akun sudah tersedia.',409);
+
+  if(
+    !['TikTok','Shopee','Lazada','Lainnya'].includes(a.platform)
+    || !['Aktif','Nonaktif'].includes(a.status)
+    || typeof a.studio!=='string'
+    || (a.studio && a.studio!==old?.studio &&
+      !s.studios.some(x=>x.name===a.studio && x.status!=='Nonaktif'))
+  )
+    fail('Periksa platform, studio dan status.');
+
+  for(const [v,max] of [
+    [a.dailyHoursTarget,24],
+    [a.monthlyHoursTarget,744]
+  ])
+    if(v!=null && (!Number.isFinite(v)||v<0||v>max))
+      fail('Durasi tidak valid.');
+
+  for(const v of [a.dailyGmvTarget,a.monthlyGmvTarget])
+    if(!Number.isSafeInteger(v)||v<0)
+      fail('GMV tidak valid.');
+
+  if(op==='create'){
+    const key='a-'+crypto.randomUUID();
+    rows.push({...a,id:key});
+    return key;
+  }
+
+  Object.assign(old,a);
+  return id;
+}
+
+function keepPicAccounts(current,incoming,changes){
+  incoming.platformImports=current.platformImports;
+  incoming.migrations=current.migrations;
+
+  const moves=new Map();
+
+  if(!Array.isArray(changes??[]))
+    return false;
+
+  for(const m of changes||[]){
+    const a=current.liveAccounts.find(x=>x.id===m?.id);
+
+    if(!a||moves.has(a.id)||m.from!==(a.studio||'')||picBusy(current,a.id))
+      return false;
+
+    if(m.to!=='' && !incoming.studios?.some(x=>x.name===m.to))
+      return false;
+
+    moves.set(a.id,m.to);
+  }
+
+  incoming.liveAccounts=current.liveAccounts.map(a=>
+    moves.has(a.id)?{...a,studio:moves.get(a.id)}:a
+  );
+
+  return true;
+}
