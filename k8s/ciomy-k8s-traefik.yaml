@@ -1,404 +1,1736 @@
-# ============================================
-# CIOMY LIVE PRODUCTION
-# KUBERNETES + MYSQL + TRAEFIK
-# ============================================
+name: Ciomy Live Fast Production
 
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: ciomy
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
 
----
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Pilih deployment
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - ssl-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ciomy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Fast Deploy Ciomy Live
+
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    env:
+      DOMAIN: liveciomy.my.id
+      VPS_IP: 79.182.32.92
+      MODE: ${{ inputs.mode || 'full' }}
+      CERT_VERSION: v1.22.0
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
 
-# ============================================
-# ENVIRONMENT CONFIGURATION
-# ============================================
+      # ========================================
+      # CHECKOUT
+      # ========================================
 
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: ciomy-config
-  namespace: ciomy
+      - name: Checkout source
+        if: env.MODE == 'full'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
 
-data:
-  NODE_ENV: "production"
-  PORT: "3000"
+      # ========================================
+      # SSH CONNECTION
+      # ========================================
 
-  CIOMY_PRODUCTION: "true"
-  CIOMY_ONLINE_ONLY: "true"
+      - name: Setup SSH
 
-  CIOMY_TRUST_PROXY: "true"
-  CIOMY_REQUIRE_HTTPS: "true"
+        env:
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
 
-  CIOMY_DATA_DIR: "/var/lib/ciomy/data"
+        run: |
+          set -euo pipefail
 
-  CIOMY_RESET_BACKUP_DIR: "/var/lib/ciomy/backups"
+          umask 077
 
-  CIOMY_DISABLE_SCHEDULED_BACKUP: "false"
+          : "${VPS_KNOWN_HOSTS:?VPS_KNOWN_HOSTS belum tersedia}"
 
-  HOME: "/tmp"
-  TMPDIR: "/tmp"
+          mkdir -p "$RUNNER_TEMP/ciomy-ssh"
 
----
+          printf '%s\n' "$VPS_KNOWN_HOSTS" |
+            tr -d '\r' \
+            > "$RUNNER_TEMP/ciomy-ssh/known_hosts"
 
-# ============================================
-# PERSISTENT STORAGE
-# ============================================
+          ssh-keygen -lf \
+            "$RUNNER_TEMP/ciomy-ssh/known_hosts" >/dev/null
 
-apiVersion: v1
-kind: PersistentVolumeClaim
+          ssh-keygen -F ciomy-vps \
+            -f "$RUNNER_TEMP/ciomy-ssh/known_hosts" \
+            >/dev/null
 
-metadata:
-  name: ciomy-storage
-  namespace: ciomy
+          cat > "$RUNNER_TEMP/ciomy-ssh/askpass" <<'PASS'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PASSWORD"
+          PASS
 
-spec:
-  accessModes:
-    - ReadWriteOnce
+          chmod 700 "$RUNNER_TEMP/ciomy-ssh/askpass"
 
-  resources:
-    requests:
-      storage: 10Gi
+          cat > "$RUNNER_TEMP/vps.sh" <<'SSH'
+          #!/usr/bin/env bash
 
----
+          set -euo pipefail
 
-# ============================================
-# APPLICATION DEPLOYMENT
-# ============================================
+          : "${VPS_HOST:?VPS_HOST belum diisi}"
+          : "${VPS_USER:?VPS_USER belum diisi}"
+          : "${VPS_PASSWORD:?VPS_PASSWORD belum diisi}"
 
-apiVersion: apps/v1
-kind: Deployment
+          export SSH_ASKPASS="$RUNNER_TEMP/ciomy-ssh/askpass"
+          export SSH_ASKPASS_REQUIRE=force
+          export DISPLAY=:0
 
-metadata:
-  name: ciomy-live
-  namespace: ciomy
+          exec ssh -T \
+            -F /dev/null \
+            -p 22 \
+            -l "$VPS_USER" \
+            -o PreferredAuthentications=password \
+            -o PubkeyAuthentication=no \
+            -o NumberOfPasswordPrompts=1 \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlias=ciomy-vps \
+            -o UserKnownHostsFile="$RUNNER_TEMP/ciomy-ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=20 \
+            -o ServerAliveCountMax=6 \
+            -- "$VPS_HOST" "$@"
+          SSH
 
-  labels:
-    app.kubernetes.io/name: ciomy-live
+          chmod 700 "$RUNNER_TEMP/vps.sh"
 
-spec:
+          echo "RELEASE_TAG=${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            >> "$GITHUB_ENV"
 
-  replicas: 1
+          echo "SSH READY"
 
-  strategy:
-    type: Recreate
+      # ========================================
+      # CHECK VPS
+      # ========================================
 
-  revisionHistoryLimit: 3
+      - name: Check VPS Kubernetes
 
-  minReadySeconds: 5
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
 
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: ciomy-live
+        run: |
+          set -euo pipefail
 
-  template:
+          bash "$RUNNER_TEMP/vps.sh" 'bash -se' <<'EOF'
 
-    metadata:
-      labels:
-        app.kubernetes.io/name: ciomy-live
+          set -euo pipefail
 
-    spec:
+          umask 077
 
-      automountServiceAccountToken: false
+          BASE="$HOME/ciomy"
 
-      enableServiceLinks: false
+          mkdir -p \
+            "$BASE/releases" \
+            "$BASE/backups" \
+            "$BASE/k8s" \
+            "$BASE/logs"
 
-      terminationGracePeriodSeconds: 30
+          echo "===================================="
+          echo "CIOMY FAST DEPLOYMENT"
+          echo "===================================="
 
-      # ======================================
-      # POD SECURITY
-      # ======================================
+          echo "Hostname: $(hostname)"
 
-      securityContext:
+          echo "===== PROJECT DIRECTORY ====="
 
-        runAsNonRoot: true
+          ls -lah "$BASE"
 
-        runAsUser: 1000
+          echo "===== KUBERNETES ====="
 
-        runAsGroup: 1000
+          kubectl get nodes
 
-        fsGroup: 1000
+          kubectl -n ciomy get pods -o wide
 
-        fsGroupChangePolicy: OnRootMismatch
+          kubectl -n ciomy get pvc
 
-        seccompProfile:
-          type: RuntimeDefault
+          kubectl -n ciomy get svc
 
-      # ======================================
-      # APPLICATION CONTAINER
-      # ======================================
+          echo "===== TRAEFIK ====="
 
-      containers:
+          kubectl get ingressclass traefik
 
-        - name: ciomy
+          kubectl -n traefik get pods
 
-          # Otomatis diganti GitHub Actions
-          # melalui k8s/render.sh
+          echo "===== CHECK MYSQL ====="
 
-          image: localhost/ciomy-live:manual
+          kubectl -n ciomy wait \
+            --for=condition=Available \
+            deployment/ciomy-mysql \
+            --timeout=45s
 
-          imagePullPolicy: Never
+          for PVC in ciomy-storage ciomy-mysql-pvc
+          do
 
-          # ==================================
-          # APPLICATION PORT
-          # ==================================
+            STATUS=$(kubectl -n ciomy get pvc "$PVC" \
+              -o jsonpath='{.status.phase}')
 
-          ports:
-            - name: http
-              containerPort: 3000
-              protocol: TCP
+            echo "$PVC = $STATUS"
 
-          # ==================================
-          # ENVIRONMENT VARIABLES
-          # ==================================
+            [[ "$STATUS" == "Bound" ]] ||
+              {
+                echo "PVC belum siap."
+                exit 1
+              }
 
-          envFrom:
+          done
 
-            - secretRef:
-                name: ciomy-runtime
-                optional: false
+          echo "===== CHECK NODE RUNTIME ====="
 
-            - configMapRef:
-                name: ciomy-config
-                optional: false
+          kubectl -n ciomy wait \
+            --for=condition=Ready \
+            pod/ciomy \
+            --timeout=45s
 
-          env:
+          kubectl -n ciomy exec pod/ciomy \
+            -c ciomy -- node --version
 
-            # ==================================
-            # MYSQL DATABASE CONNECTION
-            # ==================================
+          echo "===== CHECK APPLICATION ====="
 
-            - name: DB_HOST
-              value: "ciomy-mysql"
+          kubectl -n ciomy exec pod/ciomy \
+            -c ciomy -- node -e '
+            fetch(
+              "http://127.0.0.1:3000/api/health",
+              {signal: AbortSignal.timeout(8000)}
+            )
+            .then(r => r.json())
+            .then(data => {
+              console.log("Application:",data.ok)
+              console.log("Database:",data.persistence?.driver)
+              console.log("Healthy:",data.persistence?.healthy)
 
-            - name: DB_PORT
-              value: "3306"
+              if (
+                !data.ok ||
+                data.persistence?.driver !== "mysql" ||
+                !data.persistence?.healthy
+              ) process.exit(1)
+            })
+            .catch(e => {
+              console.error(e.message)
+              process.exit(1)
+            })
+          '
 
-            - name: DB_NAME
-              valueFrom:
-                secretKeyRef:
-                  name: ciomy-db-app
-                  key: DB_NAME
-                  optional: false
+          echo "VPS READY"
 
-            - name: DB_USER
-              valueFrom:
-                secretKeyRef:
-                  name: ciomy-db-app
-                  key: DB_USER
-                  optional: false
+          EOF
 
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ciomy-db-app
-                  key: DB_PASSWORD
-                  optional: false
+      # ========================================
+      # TRAEFIK SERVICE AND INGRESS
+      # ========================================
 
-            # ==================================
-            # STOCK ACCESS CODE
-            # ==================================
+      - name: Auto configure Traefik
 
-            - name: CIOMY_FREE_STOCK_ACCESS_CODE
-              valueFrom:
-                secretKeyRef:
-                  name: ciomy-runtime
-                  key: CIOMY_FREE_STOCK_ACCESS_CODE
-                  optional: false
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
 
-          # ==================================
-          # CONTAINER SECURITY
-          # ==================================
+        run: |
+          set -euo pipefail
 
-          securityContext:
+          bash "$RUNNER_TEMP/vps.sh" 'bash -se' <<'EOF'
 
-            allowPrivilegeEscalation: false
+          set -euo pipefail
 
-            readOnlyRootFilesystem: true
+          BASE="$HOME/ciomy"
 
-            capabilities:
-              drop:
-                - ALL
+          umask 077
 
-          # ==================================
-          # PERSISTENT VOLUME MOUNT
-          # ==================================
+          k() {
+            kubectl -n ciomy "$@"
+          }
 
-          volumeMounts:
+          BACKUP=$(mktemp -d "$BASE/backups/routing-XXXXXXXX")
 
-            - name: storage
-              mountPath: /var/lib/ciomy
+          k get ingress ciomy-live \
+            --ignore-not-found \
+            -o yaml > "$BACKUP/ingress.yaml"
 
-            - name: temporary
-              mountPath: /tmp
+          k get service ciomy-live \
+            --ignore-not-found \
+            -o yaml > "$BACKUP/service.yaml"
 
-          # ==================================
-          # CPU AND MEMORY
-          # ==================================
+          echo "===== CHECK POD LABEL ====="
 
-          resources:
+          OWNER=$(k get pod ciomy \
+            -o jsonpath='{.metadata.ownerReferences[0].kind}')
 
-            requests:
-              cpu: 250m
-              memory: 384Mi
-              ephemeral-storage: 512Mi
+          [[ -z "$OWNER" ]] ||
+            {
+              echo "Pod ciomy dikelola controller lain."
+              exit 1
+            }
 
-            limits:
-              cpu: "2"
-              memory: 1536Mi
-              ephemeral-storage: 1Gi
+          k label pod ciomy \
+            app.kubernetes.io/name=ciomy-live \
+            --overwrite
 
-          # ==================================
-          # STARTUP PROBE
-          # ==================================
+          echo "===== CONFIGURE SERVICE ====="
 
-          startupProbe:
+          cat > "$BASE/k8s/traefik.yaml" <<'YAML'
+          apiVersion: v1
+          kind: Service
 
-            httpGet:
-              path: /api/health
-              port: http
+          metadata:
+            name: ciomy-live
+            namespace: ciomy
 
-            timeoutSeconds: 5
+          spec:
+            type: ClusterIP
 
-            periodSeconds: 5
+            selector:
+              app.kubernetes.io/name: ciomy-live
 
-            failureThreshold: 48
+            ports:
+              - name: http
+                port: 80
+                targetPort: 3000
+                protocol: TCP
 
-          # ==================================
-          # READINESS PROBE
-          # ==================================
+          ---
 
-          readinessProbe:
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
 
-            httpGet:
-              path: /api/health
-              port: http
+          metadata:
+            name: ciomy-live
+            namespace: ciomy
 
-            timeoutSeconds: 5
+            annotations:
+              traefik.ingress.kubernetes.io/router.entrypoints: websecure
+              traefik.ingress.kubernetes.io/router.tls: "true"
 
-            periodSeconds: 10
+          spec:
+            ingressClassName: traefik
 
-            failureThreshold: 3
+            tls:
+              - hosts:
+                  - liveciomy.my.id
+                secretName: ciomy-tls
 
-          # ==================================
-          # LIVENESS PROBE
-          # ==================================
+            rules:
+              - host: liveciomy.my.id
 
-          livenessProbe:
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
 
-            httpGet:
-              path: /api/health
-              port: http
+                      backend:
+                        service:
+                          name: ciomy-live
+                          port:
+                            number: 80
+          YAML
 
-            timeoutSeconds: 8
+          kubectl apply \
+            --dry-run=server \
+            --validate=strict \
+            -f "$BASE/k8s/traefik.yaml"
 
-            periodSeconds: 20
+          kubectl apply \
+            -f "$BASE/k8s/traefik.yaml"
 
-            failureThreshold: 5
+          echo "===== CHECK ENDPOINT ====="
 
-      # ======================================
-      # PERSISTENT VOLUMES
-      # ======================================
+          ENDPOINT=""
 
-      volumes:
+          for i in {1..15}
+          do
 
-        - name: storage
+            ENDPOINT=$(k get endpointslice \
+              -l kubernetes.io/service-name=ciomy-live \
+              -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{" "}{end}')
 
-          persistentVolumeClaim:
-            claimName: ciomy-storage
+            if [[ -n "$ENDPOINT" ]]; then
 
-        - name: temporary
+              echo "Endpoint: $ENDPOINT"
+              break
 
-          emptyDir:
-            sizeLimit: 512Mi
+            fi
 
----
+            sleep 2
 
-# ============================================
-# INTERNAL APPLICATION SERVICE
-# ============================================
+          done
 
-apiVersion: v1
-kind: Service
+          [[ -n "$ENDPOINT" ]] ||
+            {
+              k describe service ciomy-live
+              exit 1
+            }
 
-metadata:
-  name: ciomy-live
-  namespace: ciomy
+          k get ingress
+          k get service
 
-spec:
+          echo "TRAEFIK CONFIGURED"
 
-  type: ClusterIP
+          EOF
 
-  selector:
-    app.kubernetes.io/name: ciomy-live
+      # ========================================
+      # DNS PROVIDER CHECK
+      # ========================================
 
-  ports:
+      - name: Check domain DNS
 
-    - name: http
+        run: |
+          set -euo pipefail
 
-      protocol: TCP
+          echo "===== DNS PROVIDER ====="
 
-      port: 80
+          python3 - "$DOMAIN" "$VPS_IP" <<'PY'
+          import socket
+          import sys
 
-      targetPort: http
+          domain = sys.argv[1]
+          expected = sys.argv[2]
 
----
+          result = socket.getaddrinfo(
+              domain,
+              443,
+              type=socket.SOCK_STREAM
+          )
 
-# ============================================
-# TRAEFIK HTTPS INGRESS
-# ============================================
+          ipv4 = {
+              r[4][0]
+              for r in result
+              if r[0] == socket.AF_INET
+          }
 
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+          ipv6 = {
+              r[4][0]
+              for r in result
+              if r[0] == socket.AF_INET6
+          }
 
-metadata:
+          print("Domain:",domain)
+          print("IPv4:",sorted(ipv4))
+          print("IPv6:",sorted(ipv6))
+          print("Expected:",expected)
 
-  name: ciomy-live
+          if ipv4 != {expected}:
+              sys.exit(
+                  "DNS belum mengarah ke VPS. "
+                  "Periksa A record provider domain."
+              )
 
-  namespace: ciomy
+          for port in (80,443):
+              with socket.create_connection(
+                  (expected,port),
+                  timeout=10
+              ):
+                  print("Port",port,"OK")
 
-  annotations:
+          print("DNS READY")
+          PY
 
-    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+      # ========================================
+      # CERT MANAGER
+      # ========================================
 
-    traefik.ingress.kubernetes.io/router.tls: "true"
+      - name: Check and install cert-manager
 
-spec:
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
 
-  ingressClassName: traefik
+        run: |
+          set -euo pipefail
 
-  # ==========================================
-  # LETS ENCRYPT SSL CERTIFICATE
-  # ==========================================
+          STATUS=$(bash "$RUNNER_TEMP/vps.sh" \
+            'kubectl get crd certificates.cert-manager.io --ignore-not-found -o name')
 
-  tls:
+          if [[ -n "$STATUS" ]]; then
 
-    - hosts:
-        - liveciomy.my.id
+            echo "CERT MANAGER ALREADY INSTALLED"
+            echo "INSTALLATION SKIPPED"
 
-      secretName: ciomy-tls
+          else
 
-  # ==========================================
-  # DOMAIN ROUTING
-  # ==========================================
+            echo "===== INSTALL CERT MANAGER ====="
 
-  rules:
+            curl -fLsS \
+              --retry 3 \
+              --connect-timeout 15 \
+              --max-time 120 \
+              "https://github.com/cert-manager/cert-manager/releases/download/$CERT_VERSION/cert-manager.yaml" \
+              -o "$RUNNER_TEMP/cert-manager.yaml"
 
-    - host: liveciomy.my.id
+            test -s "$RUNNER_TEMP/cert-manager.yaml"
 
-      http:
+            bash "$RUNNER_TEMP/vps.sh" \
+              'kubectl apply -f -' \
+              < "$RUNNER_TEMP/cert-manager.yaml"
 
-        paths:
+          fi
 
-          - path: /
+          bash "$RUNNER_TEMP/vps.sh" 'bash -se' <<'EOF'
 
-            pathType: Prefix
+          set -euo pipefail
 
-            backend:
+          kubectl wait \
+            --for=condition=Established \
+            crd/certificates.cert-manager.io \
+            --timeout=60s
 
-              service:
+          for NAME in \
+            cert-manager \
+            cert-manager-webhook \
+            cert-manager-cainjector
+          do
 
-                name: ciomy-live
+            kubectl -n cert-manager rollout status \
+              "deployment/$NAME" \
+              --timeout=150s
 
-                port:
-                  number: 80
+          done
+
+          echo "CERT MANAGER READY"
+
+          EOF
+
+      # ========================================
+      # LETS ENCRYPT SSL
+      # ========================================
+
+      - name: Auto SSL certificate
+
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          bash "$RUNNER_TEMP/vps.sh" 'bash -se' <<'EOF'
+
+          set -euo pipefail
+
+          BASE="$HOME/ciomy"
+
+          k() {
+            kubectl -n ciomy "$@"
+          }
+
+          READY=$(k get certificate ciomy-tls \
+            --ignore-not-found \
+            -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+
+          if [[ "$READY" == "True" ]] &&
+             k get secret ciomy-tls \
+               -o jsonpath='{.data.tls\.crt}' |
+               base64 -d |
+               openssl x509 -noout -checkend 86400; then
+
+            echo "SSL VALID"
+            echo "SSL INSTALLATION SKIPPED"
+
+          else
+
+            echo "===== CREATE LETS ENCRYPT SSL ====="
+
+            cat > "$BASE/k8s/certificate.yaml" <<'YAML'
+          apiVersion: cert-manager.io/v1
+          kind: Issuer
+
+          metadata:
+            name: ciomy-letsencrypt
+            namespace: ciomy
+
+          spec:
+            acme:
+              server: https://acme-v02.api.letsencrypt.org/directory
+
+              privateKeySecretRef:
+                name: ciomy-acme-account
+
+              solvers:
+                - http01:
+                    ingress:
+                      ingressClassName: traefik
+
+          ---
+
+          apiVersion: cert-manager.io/v1
+          kind: Certificate
+
+          metadata:
+            name: ciomy-tls
+            namespace: ciomy
+
+          spec:
+            secretName: ciomy-tls
+
+            issuerRef:
+              name: ciomy-letsencrypt
+              kind: Issuer
+              group: cert-manager.io
+
+            dnsNames:
+              - liveciomy.my.id
+
+            privateKey:
+              rotationPolicy: Always
+
+            usages:
+              - digital signature
+              - key encipherment
+              - server auth
+          YAML
+
+            APPLIED=0
+
+            for i in {1..12}
+            do
+
+              if kubectl apply \
+                -f "$BASE/k8s/certificate.yaml"; then
+
+                APPLIED=1
+                break
+
+              fi
+
+              sleep 5
+
+            done
+
+            [[ "$APPLIED" == "1" ]]
+
+            k wait \
+              --for=condition=Ready \
+              issuer/ciomy-letsencrypt \
+              --timeout=90s
+
+            if ! k wait \
+              --for=condition=Ready \
+              certificate/ciomy-tls \
+              --timeout=300s; then
+
+              echo "===== SSL DIAGNOSTIC ====="
+
+              k get issuer,certificate,certificaterequest
+
+              k get orders.acme.cert-manager.io || true
+
+              k get challenges.acme.cert-manager.io || true
+
+              k describe certificate ciomy-tls || true
+
+              k describe challenges.acme.cert-manager.io || true
+
+              exit 1
+
+            fi
+
+          fi
+
+          k get secret ciomy-tls \
+            -o jsonpath='{.data.tls\.crt}' |
+            base64 -d |
+            openssl x509 \
+              -noout \
+              -issuer \
+              -subject \
+              -dates \
+              -checkhost liveciomy.my.id
+
+          echo "SSL READY"
+
+          EOF
+
+      # ========================================
+      # DETECT SOURCE
+      # ========================================
+
+      - name: Detect Ciomy source
+        if: env.MODE == 'full'
+        id: source
+
+        run: |
+          set -euo pipefail
+
+          if [[ -s package.json && -s server.js ]]; then
+
+            SRC="."
+
+          elif [[ -s app/package.json && -s app/server.js ]]; then
+
+            SRC="app"
+
+          else
+
+            echo "::error::Source Ciomy tidak ditemukan"
+            exit 1
+
+          fi
+
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] ||
+            {
+              echo "::error::Commit main sudah berubah"
+              exit 1
+            }
+
+          echo "dir=$SRC" >> "$GITHUB_OUTPUT"
+
+          cd "$SRC"
+
+          for FILE in \
+            package.json \
+            package-lock.json \
+            server.js \
+            app.js \
+            index.html \
+            mysql-state-store.js \
+            manifest.webmanifest
+          do
+
+            test -s "$FILE" ||
+              {
+                echo "::error::File hilang: $FILE"
+                exit 1
+              }
+
+          done
+
+          echo "SOURCE READY"
+
+      # ========================================
+      # NODE JS
+      # ========================================
+
+      - name: Setup Node.js 22
+        if: env.MODE == 'full'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ steps.source.outputs.dir }}/package-lock.json
+
+      # ========================================
+      # TEST AND PREPARE
+      # ========================================
+
+      - name: Prepare production Node.js
+        if: env.MODE == 'full'
+        working-directory: ${{ steps.source.outputs.dir }}
+
+        run: |
+          set -euo pipefail
+
+          echo "===== INSTALL DEPENDENCIES ====="
+
+          npm ci \
+            --prefer-offline \
+            --no-audit \
+            --no-fund \
+            --ignore-scripts
+
+          echo "===== TEST APPLICATION ====="
+
+          npm test
+
+          OUT="$RUNNER_TEMP/ciomy-production"
+
+          python3 - "$OUT" <<'PY'
+          import os
+          import sys
+          import re
+          import shutil
+
+          from pathlib import Path
+
+          out = Path(sys.argv[1])
+
+          out.mkdir()
+
+          patterns = [
+              "package.json",
+              "package-lock.json",
+              "manifest.webmanifest",
+              "*.js",
+              "*.css",
+              "*.html",
+              "modules/*.js",
+              "assets/**/*.png",
+              "assets/**/*.jpg",
+              "assets/**/*.jpeg",
+              "assets/**/*.webp",
+              "assets/**/*.svg",
+              "assets/**/*.gif",
+              "assets/**/*.woff",
+              "assets/**/*.woff2"
+          ]
+
+          for pattern in patterns:
+
+              for source in Path(".").glob(pattern):
+
+                  if source.is_symlink() or any(
+                      p.is_symlink() for p in source.parents
+                  ):
+                      sys.exit("Symlink tidak diizinkan")
+
+                  if not source.is_file():
+                      continue
+
+                  target = out / source
+
+                  target.parent.mkdir(
+                      parents=True,
+                      exist_ok=True
+                  )
+
+                  shutil.copyfile(source,target)
+
+          os.chdir(out)
+
+          p = Path("server.js")
+
+          s = p.read_text(encoding="utf-8")
+
+          def sub(pattern,new):
+
+              global s
+
+              s,n = re.subn(
+                  pattern,
+                  lambda _:new,
+                  s,
+                  flags=re.M | re.S
+              )
+
+              if n != 1:
+                  sys.exit("Struktur source berbeda: "+pattern)
+
+          if "function applyDataResetMigration(" in s:
+
+              print("Legacy Ciomy detected")
+
+              sub(
+                  r"^function applyDataResetMigration\(raw\).*?^}",
+                  """function applyDataResetMigration(raw) {
+            if (
+              !raw ||
+              raw.testFixture ||
+              raw.migrations?.dataReset?.version !== DATA_RESET_VERSION
+            ) {
+              throw Error('Database produksi belum sesuai. Reset diblokir.');
+            }
+            return raw;
+          }"""
+              )
+
+              sub(
+                  r"^function ensureInitialPicAccount\(state\).*?^}",
+                  "function ensureInitialPicAccount(state) { return state; }"
+              )
+
+              sub(
+                  r"^const INITIAL_PIC_ACCOUNT_VERSION.*?^const INITIAL_PIC_PASSWORD_HASH[^\n]*",
+                  ""
+              )
+
+              sub(
+                  r"^const DEFAULT_MANAGER_ACCESS = \{.*?^};",
+                  "const DEFAULT_MANAGER_ACCESS = {codes:[],accessLogs:[]};"
+              )
+
+              sub(
+                  r"const fallback = readJsonFile\(DEFAULT_STATE_FILE\).*?\|\| \{\};",
+                  "const fallback = {};"
+              )
+
+              sub(
+                  r"  let raw = fs.existsSync\(STATE_FILE\).*?;",
+                  "  let raw = applyDataResetMigration(readJsonFile(STATE_FILE));"
+              )
+
+              sub(
+                  r"const initialState = readState\(\);",
+                  "const initialState = applyDataResetMigration(readJsonFile(STATE_FILE));"
+              )
+
+              m = Path("mysql-state-store.js")
+
+              t = m.read_text(encoding="utf-8")
+
+              a = t.index(
+                  "const snapshot = await loadSnapshot();"
+              )
+
+              b = t.index(
+                  "} catch (error) {",
+                  a
+              )
+
+              m.write_text(
+                  t[:a]+"""const snapshot = await loadSnapshot();
+
+                if (
+                  !snapshot ||
+                  !require('node:util').isDeepStrictEqual(
+                    snapshot.state,
+                    initialState
+                  )
+                ) {
+                  throw Error('MySQL dan PVC belum sinkron');
+                }
+
+                return {
+                  enabled:true,
+                  state:snapshot.state,
+                  privateConfigs:resolvedPrivateConfigs
+                };
+
+              """+t[b:],
+                  encoding="utf-8"
+              )
+
+          elif "function validateState(raw)" not in s:
+
+              sys.exit("Versi server.js belum dikenali")
+
+          s = re.sub(
+              r"^  DEFAULT_STUDIOS\.forEach.*$",
+              "",
+              s,
+              flags=re.M
+          )
+
+          s = s.replace(
+              "['Studio 1','Studio 2', ...Object.keys(liveSessions || {})]",
+              "Object.keys(liveSessions || {})"
+          )
+
+          p.write_text(s,encoding="utf-8")
+
+          print("Source production prepared")
+          print("Default database excluded")
+          PY
+
+          cd "$OUT"
+
+          mkdir -p deployment
+
+          cat > deployment/start.js <<'JS'
+          'use strict';
+
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          Object.assign(process.env, {
+            NODE_ENV: 'production',
+            CIOMY_PRODUCTION: 'true',
+            CIOMY_ONLINE_ONLY: 'true',
+            CIOMY_REQUIRE_MYSQL: 'true',
+            CIOMY_TEST_MODE: '0',
+            CIOMY_TRIAL_MODE: 'false',
+            CIOMY_ALLOW_KPI_SEED: 'false'
+          });
+
+          const dir = path.resolve(
+            process.env.CIOMY_DATA_DIR ||
+            '/var/lib/ciomy/data'
+          );
+
+          const file = path.join(dir,'state.json');
+
+          for (const key of [
+            'DB_HOST',
+            'DB_NAME',
+            'DB_USER',
+            'DB_PASSWORD'
+          ]) {
+
+            const value = String(
+              process.env[key] || ''
+            ).trim();
+
+            if (!value || value.startsWith('REPLACE_WITH_')) {
+              throw Error('Konfigurasi MySQL tidak valid: '+key);
+            }
+          }
+
+          if (!fs.existsSync(file)) {
+            throw Error('Database Hostinger belum tersedia.');
+          }
+
+          const state = JSON.parse(
+            fs.readFileSync(file,'utf8')
+              .replace(/^\uFEFF/,'')
+          );
+
+          for (const key of [
+            'hosts',
+            'liveReports',
+            'liveAccounts',
+            'studios',
+            'attendance',
+            'schedules',
+            'platformImports'
+          ]) {
+            if (!Array.isArray(state[key])) {
+              throw Error('Database tidak valid: '+key);
+            }
+          }
+
+          if (state.testFixture || !state.hosts.length) {
+            throw Error('Database produksi belum siap.');
+          }
+
+          process.env.CIOMY_DATA_DIR = dir;
+
+          console.log('CIOMY LIVE PRODUCTION');
+          console.log('Hosts:',state.hosts.length);
+          console.log('Reports:',state.liveReports.length);
+
+          require('../server.js');
+          JS
+
+          cat > deployment/verify.js <<'JS'
+          'use strict';
+
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const mysql = require('mysql2/promise');
+          const {isDeepStrictEqual} = require('node:util');
+
+          const store = require(
+            path.join(process.cwd(),'mysql-state-store.js')
+          );
+
+          async function verify() {
+
+            const config = store.databaseConfigFromEnv();
+
+            if (!config) throw Error('MySQL belum aktif.');
+
+            const pool = mysql.createPool(config);
+
+            try {
+
+              const conn = await pool.getConnection();
+
+              try {
+
+                await conn.query(
+                  'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'
+                );
+
+                await conn.query(
+                  'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY'
+                );
+
+                const key = 'ciomy-live-operations';
+
+                const [meta] = await conn.execute(
+                  'SELECT format_version,chunk_count,payload_bytes,payload_sha256 ' +
+                  'FROM ciomy_state_snapshot_meta WHERE state_key=?',
+                  [key]
+                );
+
+                if (
+                  meta.length !== 1 ||
+                  Number(meta[0].format_version) !== 1 ||
+                  !/^[a-f0-9]{64}$/.test(meta[0].payload_sha256)
+                ) {
+                  throw Error('Snapshot tidak valid.');
+                }
+
+                const [rows] = await conn.execute(
+                  'SELECT chunk_index,chunk_payload ' +
+                  'FROM ciomy_state_snapshot_chunks ' +
+                  'WHERE state_key=? ORDER BY chunk_index',
+                  [key]
+                );
+
+                if (
+                  rows.some((r,i) => Number(r.chunk_index)!==i)
+                ) {
+                  throw Error('Urutan snapshot tidak valid.');
+                }
+
+                const db = store.decodeSnapshot(
+                  rows.map(r => r.chunk_payload),
+                  {
+                    checksum:meta[0].payload_sha256,
+                    expectedChunkCount:meta[0].chunk_count,
+                    expectedBytes:meta[0].payload_bytes
+                  }
+                );
+
+                const file = path.join(
+                  process.env.CIOMY_DATA_DIR ||
+                  '/var/lib/ciomy/data',
+                  'state.json'
+                );
+
+                const pvc = JSON.parse(
+                  fs.readFileSync(file,'utf8')
+                    .replace(/^\uFEFF/,'')
+                );
+
+                if (!isDeepStrictEqual(db,pvc)) {
+                  throw Error('MySQL dan PVC berbeda.');
+                }
+
+                if (
+                  db.testFixture ||
+                  !Array.isArray(db.hosts) ||
+                  !db.hosts.length ||
+                  !Array.isArray(db.liveReports)
+                ) {
+                  throw Error('Database produksi belum valid.');
+                }
+
+                await conn.commit();
+
+                console.log('MYSQL + PVC VERIFIED');
+                console.log('Host:',db.hosts.length);
+                console.log('Report:',db.liveReports.length);
+                console.log('Akun:',db.liveAccounts?.length);
+
+              } finally {
+
+                try { await conn.rollback(); } catch {}
+
+                conn.release();
+
+              }
+
+            } finally {
+
+              await pool.end();
+
+            }
+          }
+
+          verify().catch(error => {
+            console.error(error.code || error.message);
+            process.exitCode = 1;
+          });
+          JS
+
+          node --check server.js
+          node --check app.js
+          node --check mysql-state-store.js
+          node --check deployment/start.js
+          node --check deployment/verify.js
+
+          test ! -e data
+          test ! -e private
+          test ! -e .env
+
+          HASH=$(
+            find . -type f -print0 |
+              LC_ALL=C sort -z |
+              xargs -0 sha256sum |
+              sha256sum |
+              awk '{print $1}'
+          )
+
+          printf '%s\n' "$HASH" > SOURCE_HASH
+
+          printf '%s\n' "$GITHUB_SHA" > COMMIT
+
+          echo "===== INSTALL RUNTIME DEPENDENCIES ====="
+
+          npm ci \
+            --omit=dev \
+            --prefer-offline \
+            --ignore-scripts \
+            --no-audit \
+            --no-fund
+
+          echo "===== PRODUCTION READY ====="
+
+          du -sh .
+
+      # ========================================
+      # UPLOAD DIRECTLY TO VPS
+      # ========================================
+
+      - name: Upload source directly to VPS
+        if: env.MODE == 'full'
+
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          cd "$RUNNER_TEMP/ciomy-production"
+
+          tar -czf "$RUNNER_TEMP/ciomy.tar.gz" .
+
+          SHA=$(sha256sum "$RUNNER_TEMP/ciomy.tar.gz" |
+            awk '{print $1}')
+
+          bash "$RUNNER_TEMP/vps.sh" "
+
+            set -eu
+
+            umask 077
+
+            BASE=\"\$HOME/ciomy\"
+
+            RELEASE=\"\$BASE/releases/$RELEASE_TAG\"
+
+            mkdir -p \"\$BASE/releases\"
+
+            mkdir \"\$RELEASE\"
+
+            cd \"\$RELEASE\"
+
+            cat > source.tar.gz
+
+            echo '$SHA  source.tar.gz' | sha256sum -c -
+
+            umask 022
+
+            tar --no-same-owner -xzf source.tar.gz
+
+            rm -f source.tar.gz
+
+            test -s server.js
+            test -s package.json
+            test -s deployment/start.js
+            test -s deployment/verify.js
+            test -s SOURCE_HASH
+            test -d node_modules/mysql2
+
+            chmod -R a+rX \"\$RELEASE\"
+
+            ln -sfnT \"\$RELEASE\" \"\$BASE/source\"
+
+            echo '===================================='
+            echo 'SOURCE UPLOAD SUCCESS'
+            echo '===================================='
+
+            ls -lah \"\$BASE\"
+
+            du -sh \"\$RELEASE\"
+
+          " < "$RUNNER_TEMP/ciomy.tar.gz"
+
+      # ========================================
+      # DEPLOY WITHOUT DOCKER BUILD
+      # ========================================
+
+      - name: Deploy Node.js directly to Kubernetes
+        if: env.MODE == 'full'
+
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+
+        run: |
+          set -euo pipefail
+
+          bash "$RUNNER_TEMP/vps.sh" \
+            "bash -se -- '$RELEASE_TAG'" <<'EOF'
+
+          set -euo pipefail
+
+          umask 077
+
+          BASE="$HOME/ciomy"
+
+          RELEASE="$BASE/releases/$1"
+
+          BACKUP=$(mktemp -d "$BASE/backups/deploy-XXXXXXXX")
+
+          cd "$RELEASE"
+
+          exec 9>"$BASE/deploy.lock"
+
+          flock -w 45 9 ||
+            {
+              echo "Deployment lain masih aktif."
+              exit 1
+            }
+
+          k() {
+            kubectl -n ciomy "$@"
+          }
+
+          echo "===== CHECK DATABASE ====="
+
+          verify_database() {
+
+            for i in 1 2 3
+            do
+
+              if k exec -i pod/ciomy \
+                -c ciomy -- node - \
+                < "$RELEASE/deployment/verify.js"; then
+                return 0
+              fi
+
+              sleep 3
+
+            done
+
+            return 1
+
+          }
+
+          verify_database ||
+            {
+              echo "Database belum sinkron."
+              echo "Pod lama tetap berjalan."
+              exit 1
+            }
+
+          echo "===== GET CURRENT POD ====="
+
+          k get pod ciomy -o json > "$BACKUP/current.json"
+
+          HASH=$(cat SOURCE_HASH)
+
+          OLD_HASH=$(k get pod ciomy \
+            -o jsonpath='{.metadata.annotations.ciomy\.my\.id/source-hash}')
+
+          if [[ "$OLD_HASH" == "$HASH" ]]; then
+
+            echo "===================================="
+            echo "SOURCE ALREADY UP TO DATE"
+            echo "POD RESTART SKIPPED"
+            echo "===================================="
+
+            exit 0
+
+          fi
+
+          echo "===== PREPARE NEW POD ====="
+
+          python3 - "$BACKUP" "$RELEASE" "$HASH" <<'PY'
+          import copy
+          import json
+          import sys
+
+          from pathlib import Path
+
+          backup = Path(sys.argv[1])
+          release = Path(sys.argv[2]).resolve()
+          digest = sys.argv[3]
+
+          obj = json.loads(
+              (backup / "current.json").read_text()
+          )
+
+          metadata = obj["metadata"]
+
+          if metadata.get("ownerReferences"):
+              sys.exit("Workload dikelola controller lain.")
+
+          if metadata.get("deletionTimestamp"):
+              sys.exit("Pod sedang dihapus.")
+
+          spec = copy.deepcopy(obj["spec"])
+
+          containers = spec.get("containers", [])
+
+          if len(containers) != 1:
+              sys.exit("Jumlah container tidak sesuai.")
+
+          if containers[0]["name"] != "ciomy":
+              sys.exit("Container Ciomy tidak ditemukan.")
+
+          if not spec.get("nodeName"):
+              sys.exit("Node aplikasi tidak ditemukan.")
+
+          if spec.get("initContainers"):
+              sys.exit("Periksa initContainer sebelum deploy.")
+
+          if spec.get("ephemeralContainers"):
+              sys.exit("Hentikan sesi debug terlebih dahulu.")
+
+          volumes = spec.get("volumes", [])
+
+          storage = [
+              v["name"]
+              for v in volumes
+              if v.get(
+                  "persistentVolumeClaim", {}
+              ).get("claimName") == "ciomy-storage"
+          ]
+
+          if len(storage) != 1:
+              sys.exit("PVC ciomy-storage tidak ditemukan.")
+
+          mounts = containers[0].get("volumeMounts", [])
+
+          if not any(
+              m["name"] in storage and
+              m["mountPath"] == "/var/lib/ciomy"
+              for m in mounts
+          ):
+              sys.exit("Mount database tidak cocok.")
+
+          annotations = {
+              k:v for k,v in metadata.get("annotations",{}).items()
+              if k not in {
+                  "kubectl.kubernetes.io/last-applied-configuration",
+                  "kubernetes.io/psp"
+              } and not k.startswith(
+                  ("cni.projectcalico.org/",
+                   "k8s.v1.cni.cncf.io/network-status")
+              )
+          }
+
+          old = {
+              "apiVersion":"v1",
+              "kind":"Pod",
+              "metadata":{
+                  "name":"ciomy",
+                  "namespace":"ciomy",
+                  "labels":metadata.get("labels",{}),
+                  "annotations":annotations
+              },
+              "spec":spec
+          }
+
+          (backup / "rollback.json").write_text(
+              json.dumps(old)
+          )
+
+          new = copy.deepcopy(old)
+
+          new["metadata"]["annotations"][
+              "ciomy.my.id/source-hash"
+          ] = digest
+
+          new["metadata"]["labels"][
+              "app.kubernetes.io/name"
+          ] = "ciomy-live"
+
+          spec = new["spec"]
+
+          container = spec["containers"][0]
+
+          spec["volumes"] = [
+              v for v in spec.get("volumes",[])
+              if v["name"] != "ciomy-source"
+          ]
+
+          spec["volumes"].append({
+              "name":"ciomy-source",
+              "hostPath":{
+                  "path":str(release),
+                  "type":"Directory"
+              }
+          })
+
+          container["volumeMounts"] = [
+              m for m in container.get("volumeMounts",[])
+              if m["name"] != "ciomy-source"
+          ]
+
+          container["volumeMounts"].append({
+              "name":"ciomy-source",
+              "mountPath":"/opt/ciomy-release",
+              "readOnly":True
+          })
+
+          container["workingDir"] = "/opt/ciomy-release"
+
+          container["command"] = ["node"]
+
+          container["args"] = ["deployment/start.js"]
+
+          container["imagePullPolicy"] = "Never"
+
+          (backup / "next.json").write_text(
+              json.dumps(new)
+          )
+
+          check = copy.deepcopy(new)
+
+          check["metadata"]["name"] = "ciomy-check"
+
+          (backup / "check.json").write_text(
+              json.dumps(check)
+          )
+
+          print("Runtime image:",container["image"])
+          print("Source:",release)
+          print("Database PVC dipertahankan")
+          PY
+
+          echo "===== VALIDATE POD ====="
+
+          k create \
+            --dry-run=server \
+            --validate=strict \
+            -f "$BACKUP/check.json" \
+            >/dev/null
+
+          echo "===== CHECK CURRENT POD ID ====="
+
+          CURRENT_UID=$(k get pod ciomy \
+            -o jsonpath='{.metadata.uid}')
+
+          BACKUP_UID=$(python3 - "$BACKUP/current.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["metadata"]["uid"])
+          PY
+          )
+
+          [[ "$CURRENT_UID" == "$BACKUP_UID" ]] ||
+            {
+              echo "Pod berubah selama proses deploy."
+              exit 1
+            }
+
+          echo "===== START DEPLOYMENT ====="
+
+          rollback() {
+
+            echo "===== ROLLBACK APPLICATION ====="
+
+            CURRENT=$(k get pod ciomy \
+              --ignore-not-found \
+              -o jsonpath='{.metadata.annotations.ciomy\.my\.id/source-hash}')
+
+            if [[ "$CURRENT" == "$HASH" ]]; then
+
+              k delete pod ciomy \
+                --wait=true \
+                --timeout=90s || return 1
+
+            fi
+
+            if [[ -z "$(k get pod ciomy --ignore-not-found -o name)" ]]; then
+
+              k create -f "$BACKUP/rollback.json" ||
+                return 1
+
+            fi
+
+            k wait \
+              --for=condition=Ready \
+              pod/ciomy \
+              --timeout=120s
+
+          }
+
+          k delete pod ciomy \
+            --wait=true \
+            --timeout=90s
+
+          if ! k create -f "$BACKUP/next.json"; then
+
+            rollback || echo "Periksa rollback aplikasi."
+            exit 1
+
+          fi
+
+          echo "===== WAIT APPLICATION ====="
+
+          if ! k wait \
+            --for=condition=Ready \
+            pod/ciomy \
+            --timeout=150s; then
+
+            k get pods -o wide || true
+
+            k get events \
+              --field-selector involvedObject.name=ciomy \
+              --sort-by=.metadata.creationTimestamp |
+              tail -15 || true
+
+            rollback || echo "Periksa rollback aplikasi."
+
+            exit 1
+
+          fi
+
+          echo "===== VERIFY APPLICATION ====="
+
+          if ! k exec pod/ciomy -c ciomy -- node -e '
+            fetch(
+              "http://127.0.0.1:3000/api/health",
+              {signal:AbortSignal.timeout(8000)}
+            )
+            .then(r=>r.json())
+            .then(d=>{
+              if (
+                d.ok!==true ||
+                d.persistence?.driver!=="mysql" ||
+                d.persistence?.healthy!==true
+              ) process.exit(1)
+
+              console.log("APPLICATION HEALTHY")
+            })
+            .catch(()=>process.exit(1))
+          '; then
+
+            rollback || echo "Periksa rollback aplikasi."
+
+            exit 1
+
+          fi
+
+          if ! verify_database; then
+
+            echo "Verifikasi database gagal."
+
+            rollback || echo "Periksa rollback aplikasi."
+
+            exit 1
+
+          fi
+
+          ln -sfnT "$RELEASE" "$BASE/current"
+
+          echo "===================================="
+          echo "FAST DEPLOYMENT SUCCESS"
+          echo "===================================="
+
+          echo "Release: $RELEASE"
+          echo "Backup: $BACKUP"
+
+          k get pods -o wide
+          k get pvc
+          k get svc
+          k get ingress
+
+          EOF
+
+      # ========================================
+      # HTTPS HEALTH CHECK
+      # ========================================
+
+      - name: Verify production website
+
+        run: |
+          set -euo pipefail
+
+          echo "===== CHECK HTTPS ====="
+
+          for i in {1..10}
+          do
+
+            echo "Health check $i/10"
+
+            if curl -fsS \
+              --connect-timeout 5 \
+              --max-time 10 \
+              "https://$DOMAIN/api/health" |
+              jq -e '
+                .ok == true and
+                .secure == true and
+                .service == "ciomy-live-dashboard" and
+                .persistence.driver == "mysql" and
+                .persistence.healthy == true
+              ' >/dev/null; then
+
+              echo "===================================="
+              echo "CIOMY LIVE ONLINE"
+              echo "===================================="
+              echo "Domain: https://$DOMAIN"
+              echo "Commit: $GITHUB_SHA"
+              echo "Mode: $MODE"
+              echo "SSL: VALID"
+              echo "MYSQL: HEALTHY"
+              echo "TRAEFIK: OK"
+              echo "PVC: BOUND"
+              echo "DOCKER BUILD: SKIPPED"
+              echo "===================================="
+
+              exit 0
+
+            fi
+
+            sleep 3
+
+          done
+
+          echo "::error::Website belum sehat."
+          exit 1
+
+      # ========================================
+      # CLEANUP RUNNER
+      # ========================================
+
+      - name: Cleanup
+        if: always()
+
+        run: |
+          rm -rf -- "$RUNNER_TEMP/ciomy-ssh"
+          rm -rf -- "$RUNNER_TEMP/ciomy-production"
+          rm -f -- "$RUNNER_TEMP/vps.sh"
+          rm -f -- "$RUNNER_TEMP/ciomy.tar.gz"
+          rm -f -- "$RUNNER_TEMP/cert-manager.yaml"
+
+      # ========================================
+      # SUCCESS
+      # ========================================
+
+      - name: Deployment success
+        if: success()
+
+        run: |
+          echo "===================================="
+          echo "CIOMY LIVE DEPLOYMENT SUCCESS"
+          echo "===================================="
+          echo "Website: https://$DOMAIN"
+          echo "Branch: $GITHUB_REF_NAME"
+          echo "Commit: $GITHUB_SHA"
+          echo "Status: ONLINE"
+          echo "===================================="
+
+      # ========================================
+      # FAILURE
+      # ========================================
+
+      - name: Deployment failed
+        if: failure()
+
+        run: |
+          echo "===================================="
+          echo "CIOMY LIVE DEPLOYMENT FAILED"
+          echo "===================================="
+          echo "Commit: $GITHUB_SHA"
+          echo "Periksa langkah yang gagal."
+          echo "===================================="
