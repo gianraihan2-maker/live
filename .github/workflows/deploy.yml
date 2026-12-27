@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build and Deploy Ciomy Live
+    name: Deploy Ciomy Live to VPS
 
     if: github.ref == 'refs/heads/main'
 
@@ -29,6 +29,7 @@ jobs:
 
     env:
       DOMAIN: liveciomy.my.id
+      NAMESPACE: ciomy
 
     defaults:
       run:
@@ -37,182 +38,334 @@ jobs:
     steps:
 
       # ========================================
-      # CHECKOUT
+      # CHECKOUT GITHUB
       # ========================================
 
-      - name: Checkout source code
+      - name: Checkout GitHub repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
+          fetch-depth: 1
           persist-credentials: false
 
       # ========================================
-      # DETECT SOURCE
+      # DETECT SOURCE CODE
       # ========================================
 
-      - name: Detect Ciomy source
+      - name: Detect source code
         id: source
         run: |
           set -euo pipefail
 
-          echo "===== CHECK CIOMY SOURCE ====="
+          echo "===== CHECK SOURCE CODE ====="
 
           if [[ -s package.json && -s server.js ]]; then
+
             SRC="."
+
           elif [[ -s app/package.json && -s app/server.js ]]; then
+
             SRC="app"
+
           else
-            echo "::error::package.json atau server.js tidak ditemukan"
+
+            echo "::error::Source Ciomy tidak ditemukan"
             exit 1
+
           fi
 
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] ||
             {
-              echo "::error::Gunakan commit main terbaru"
+              echo "::error::Commit main sudah berubah"
               exit 1
             }
 
           echo "dir=$SRC" >> "$GITHUB_OUTPUT"
 
-          echo "Source directory: $SRC"
+          TAG="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+          echo "Source: $SRC"
+          echo "Commit: $GITHUB_SHA"
+          echo "Release: $TAG"
 
           cd "$SRC"
 
           for file in \
             package.json \
             package-lock.json \
-            Dockerfile \
             server.js \
             app.js \
             index.html \
-            mysql-state-store.js
+            mysql-state-store.js \
+            manifest.webmanifest
           do
-            if [[ ! -s "$file" ]]; then
-              echo "::error::File aplikasi hilang: $file"
-              exit 1
-            fi
+
+            test -s "$file" ||
+              {
+                echo "::error::File tidak ditemukan: $file"
+                exit 1
+              }
+
           done
 
-          echo "Source ditemukan."
+          echo "Source code ditemukan."
 
       # ========================================
-      # NODE JS
+      # SSH CONFIGURATION
       # ========================================
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ${{ steps.source.outputs.dir }}/package-lock.json
+      - name: Setup SSH connection
+        env:
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          echo "===== SETUP SSH ====="
+
+          : "${VPS_KNOWN_HOSTS:?VPS_KNOWN_HOSTS belum diisi}"
+
+          umask 077
+
+          mkdir -p "$RUNNER_TEMP/ciomy-ssh"
+
+          printf '%s\n' "$VPS_KNOWN_HOSTS" |
+            tr -d '\r' \
+            > "$RUNNER_TEMP/ciomy-ssh/known_hosts"
+
+          ssh-keygen -lf \
+            "$RUNNER_TEMP/ciomy-ssh/known_hosts" \
+            >/dev/null
+
+          ssh-keygen -F ciomy-vps \
+            -f "$RUNNER_TEMP/ciomy-ssh/known_hosts" \
+            >/dev/null ||
+            {
+              echo "::error::Alias ciomy-vps tidak ditemukan"
+              exit 1
+            }
+
+          cat > "$RUNNER_TEMP/ciomy-ssh/askpass" <<'PASS'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PASSWORD"
+          PASS
+
+          chmod 700 "$RUNNER_TEMP/ciomy-ssh/askpass"
+
+          cat > "$RUNNER_TEMP/vps.sh" <<'SSH'
+          #!/usr/bin/env bash
+
+          set -euo pipefail
+
+          : "${VPS_HOST:?VPS_HOST belum diisi}"
+          : "${VPS_USER:?VPS_USER belum diisi}"
+          : "${VPS_PASSWORD:?VPS_PASSWORD belum diisi}"
+
+          export SSH_ASKPASS="$RUNNER_TEMP/ciomy-ssh/askpass"
+          export SSH_ASKPASS_REQUIRE=force
+          export DISPLAY=:0
+
+          exec ssh -T \
+            -F /dev/null \
+            -p 22 \
+            -l "$VPS_USER" \
+            -o PreferredAuthentications=password \
+            -o PubkeyAuthentication=no \
+            -o NumberOfPasswordPrompts=1 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=20 \
+            -o ServerAliveCountMax=6 \
+            -o HostKeyAlias=ciomy-vps \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/ciomy-ssh/known_hosts" \
+            -- "$VPS_HOST" "$@"
+          SSH
+
+          chmod 700 "$RUNNER_TEMP/vps.sh"
+
+          echo "SSH ready."
 
       # ========================================
-      # INSTALL AND TEST
+      # CREATE PERMANENT VPS FOLDERS
       # ========================================
 
-      - name: Install dan test aplikasi
+      - name: Connect VPS and create folders
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          echo "===== CONNECT VPS ====="
+
+          bash "$RUNNER_TEMP/vps.sh" 'bash -se' <<'EOF'
+          set -euo pipefail
+
+          umask 077
+
+          BASE="$HOME/ciomy"
+
+          mkdir -p "$BASE"
+          mkdir -p "$BASE/releases"
+          mkdir -p "$BASE/backups"
+          mkdir -p "$BASE/logs"
+          mkdir -p "$BASE/instalasi"
+
+          echo "===================================="
+          echo "VPS CONNECTED"
+          echo "===================================="
+
+          echo "Hostname: $(hostname)"
+          echo "User: $(whoami)"
+          echo "Project: $BASE"
+
+          echo "===== FOLDER VPS ====="
+
+          ls -lah "$BASE"
+
+          echo "===== DISK SPACE ====="
+
+          df -h /
+
+          echo "===== MEMORY ====="
+
+          free -h
+
+          echo "===== VPS READY ====="
+          EOF
+
+      # ========================================
+      # PREPARE CLEAN SOURCE
+      # ========================================
+
+      - name: Prepare clean production source
         working-directory: ${{ steps.source.outputs.dir }}
         run: |
           set -euo pipefail
 
-          echo "===== INSTALL DEPENDENCIES ====="
-
-          npm ci \
-            --prefer-offline \
-            --no-audit \
-            --no-fund \
-            --ignore-scripts
-
-          echo "===== CHECK JAVASCRIPT ====="
-
-          node --check server.js
-          node --check app.js
-          node --check mysql-state-store.js
-
-          echo "===== APPLICATION TEST ====="
-
-          npm test
-
-          echo "Application test selesai."
-
-      # ========================================
-      # PREPARE PRODUCTION SOURCE
-      # ========================================
-
-      - name: Prepare production source
-        working-directory: ${{ steps.source.outputs.dir }}
-        run: |
-          set -euo pipefail
-
-          echo "===== PREPARE PRODUCTION ====="
+          echo "===== PREPARE SOURCE ====="
 
           OUT="$RUNNER_TEMP/ciomy-production"
 
-          mkdir -p "$OUT/deployment"
-          mkdir -p "$OUT/assets"
-          mkdir -p "$OUT/modules"
-
-          cp package.json "$OUT/"
-          cp package-lock.json "$OUT/"
-          cp Dockerfile "$OUT/"
-
-          for file in *.js *.html *.css manifest.webmanifest
-          do
-            if [[ -f "$file" && ! -L "$file" ]]; then
-              cp "$file" "$OUT/"
-            fi
-          done
+          mkdir -p "$OUT"
 
           python3 - "$OUT" <<'PY'
-          import sys
-          import shutil
           from pathlib import Path
+          import shutil
+          import sys
 
           out = Path(sys.argv[1])
 
-          allowed = {
+          files = [
+              "package.json",
+              "package-lock.json",
+              "manifest.webmanifest",
+          ]
+
+          for name in files:
+              source = Path(name)
+
+              if source.is_symlink() or not source.is_file():
+                  raise SystemExit(f"File tidak valid: {name}")
+
+              shutil.copy2(source, out / name)
+
+          for pattern in (
+              "*.js",
+              "*.html",
+              "*.css",
+              "*.mjs",
+              "*.cjs"
+          ):
+              for source in Path(".").glob(pattern):
+                  if source.is_file() and not source.is_symlink():
+                      shutil.copy2(source, out / source.name)
+
+          folders = {
               "assets": {
                   ".png", ".jpg", ".jpeg", ".webp",
-                  ".svg", ".gif", ".ico", ".woff", ".woff2"
+                  ".svg", ".gif", ".woff", ".woff2", ".ico"
               },
               "modules": {
+                  ".js", ".mjs", ".cjs"
+              },
+              "deployment": {
+                  ".js", ".mjs", ".cjs"
+              },
+              "k8s": {
+                  ".yaml", ".yml", ".sh"
+              },
+              "scripts": {
+                  ".js", ".mjs", ".cjs"
+              },
+              "tests": {
                   ".js", ".mjs", ".cjs"
               }
           }
 
-          for folder, extensions in allowed.items():
-              source = Path(folder)
+          for folder, allowed in folders.items():
+              root = Path(folder)
 
-              if not source.is_dir() or source.is_symlink():
-                  raise SystemExit(f"Folder tidak valid: {folder}")
+              if not root.exists():
+                  continue
 
-              for file in source.rglob("*"):
-                  if file.is_symlink():
-                      raise SystemExit(f"Symlink tidak diizinkan: {file}")
+              if root.is_symlink():
+                  raise SystemExit(f"Symlink tidak valid: {folder}")
 
-                  if not file.is_file():
+              for source in root.rglob("*"):
+                  if source.is_symlink():
+                      raise SystemExit(f"Symlink tidak valid: {source}")
+
+                  if not source.is_file():
                       continue
 
-                  if file.suffix.lower() not in extensions:
+                  if source.suffix.lower() not in allowed:
                       continue
 
-                  target = out / file
-                  target.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(file, target)
+                  if any(
+                      part in {
+                          "private", "data", "backups",
+                          "node_modules", ".git"
+                      }
+                      for part in source.parts
+                  ):
+                      continue
 
-          print("Source produksi siap.")
-          print("Database bawaan tidak disalin.")
+                  if source.name.lower() in {
+                      "secret.yaml",
+                      "secrets.yaml",
+                      "secret.yml",
+                      "secrets.yml"
+                  }:
+                      continue
+
+                  target = out / source
+
+                  target.parent.mkdir(
+                      parents=True,
+                      exist_ok=True
+                  )
+
+                  shutil.copy2(source, target)
+
+          print("Source production siap.")
+          print("Database bawaan tidak disertakan.")
           PY
 
           cd "$OUT"
 
-          echo "===== PROTECT HOSTINGER DATA ====="
+          mkdir -p deployment
+
+          echo "===== PROTECT DATABASE ====="
 
           python3 - <<'PY'
           from pathlib import Path
           import re
 
           p = Path("server.js")
+
           s = p.read_text(encoding="utf-8")
 
           def replace_once(pattern, replacement):
@@ -227,8 +380,7 @@ jobs:
 
               if count != 1:
                   raise SystemExit(
-                      "Struktur source berbeda. "
-                      "Perubahan otomatis dibatalkan: " + pattern
+                      "Struktur server tidak cocok: " + pattern
                   )
 
           if "function applyDataResetMigration(" in s:
@@ -243,7 +395,7 @@ jobs:
               raw.testFixture ||
               raw.migrations?.dataReset?.version !== DATA_RESET_VERSION
             ) {
-              throw Error('State produksi belum sesuai. Reset diblokir.');
+              throw Error('Database produksi belum sesuai. Reset diblokir.');
             }
             return raw;
           }"""
@@ -280,6 +432,7 @@ jobs:
               )
 
               mysql = Path("mysql-state-store.js")
+
               text = mysql.read_text(encoding="utf-8")
 
               start = text.index(
@@ -291,7 +444,7 @@ jobs:
                   start
               )
 
-              replacement = """const snapshot = await loadSnapshot();
+              text = text[:start] + """const snapshot = await loadSnapshot();
 
                 if (
                   !snapshot ||
@@ -308,26 +461,18 @@ jobs:
                   state: snapshot.state,
                   privateConfigs: resolvedPrivateConfigs
                 };
-              """
+              """ + text[end:]
 
-              mysql.write_text(
-                  text[:start] + replacement + text[end:],
-                  encoding="utf-8"
-              )
-
-              print("Reset otomatis dinonaktifkan.")
-              print("Akun PIC bawaan dinonaktifkan.")
-              print("Sinkronisasi paksa database dinonaktifkan.")
+              mysql.write_text(text, encoding="utf-8")
 
           elif "function validateState(raw)" in s:
 
-              print("Source produksi Ciomy terdeteksi.")
+              print("Source production terdeteksi.")
 
           else:
 
               raise SystemExit(
-                  "Versi server.js belum dikenali. "
-                  "Database tidak diubah."
+                  "Versi server.js belum dikenali."
               )
 
           s = re.sub(
@@ -344,12 +489,10 @@ jobs:
 
           p.write_text(s, encoding="utf-8")
 
-          print("Proteksi data selesai.")
+          print("Proteksi database selesai.")
           PY
 
-          # ====================================
-          # PRODUCTION STARTUP
-          # ====================================
+          # PRODUCTION START
 
           cat > deployment/start.js <<'JS'
           'use strict';
@@ -360,48 +503,33 @@ jobs:
           process.env.NODE_ENV = 'production';
           process.env.CIOMY_PRODUCTION = 'true';
           process.env.CIOMY_ONLINE_ONLY = 'true';
+          process.env.CIOMY_REQUIRE_MYSQL = 'true';
           process.env.CIOMY_TEST_MODE = '0';
           process.env.CIOMY_TRIAL_MODE = 'false';
           process.env.CIOMY_ALLOW_KPI_SEED = 'false';
-          process.env.CIOMY_REQUIRE_MYSQL = 'true';
 
           const dir = path.resolve(
             process.env.CIOMY_DATA_DIR ||
             '/var/lib/ciomy/data'
           );
 
-          const root = path.resolve(__dirname, '..');
+          const stateFile = path.join(dir, 'state.json');
 
-          if (
-            dir === root ||
-            dir.startsWith(root + path.sep)
-          ) {
-            throw Error('Direktori database tidak aman.');
-          }
-
-          const required = [
+          for (const key of [
             'DB_HOST',
             'DB_NAME',
             'DB_USER',
             'DB_PASSWORD'
-          ];
-
-          for (const key of required) {
-            const value = String(
-              process.env[key] || ''
-            ).trim();
+          ]) {
+            const value = String(process.env[key] || '').trim();
 
             if (!value || value.startsWith('REPLACE_WITH_')) {
-              throw Error('Konfigurasi belum valid: ' + key);
+              throw Error('Konfigurasi MySQL tidak valid: ' + key);
             }
           }
 
-          const stateFile = path.join(dir, 'state.json');
-
           if (!fs.existsSync(stateFile)) {
-            throw Error(
-              'Database Hostinger belum tersedia pada PVC.'
-            );
+            throw Error('Database Hostinger belum tersedia di PVC.');
           }
 
           const state = JSON.parse(
@@ -411,9 +539,9 @@ jobs:
 
           for (const key of [
             'hosts',
+            'liveReports',
             'liveAccounts',
             'studios',
-            'liveReports',
             'attendance',
             'schedules',
             'platformImports'
@@ -424,22 +552,20 @@ jobs:
           }
 
           if (state.testFixture || !state.hosts.length) {
-            throw Error('Database produksi belum siap.');
+            throw Error('Data produksi belum siap.');
           }
 
           process.env.CIOMY_DATA_DIR = dir;
 
-          console.log('Ciomy production startup');
+          console.log('===== CIOMY LIVE =====');
           console.log('Host:', state.hosts.length);
           console.log('Report:', state.liveReports.length);
-          console.log('Akun live:', state.liveAccounts.length);
+          console.log('Akun:', state.liveAccounts.length);
 
           require('../server.js');
           JS
 
-          # ====================================
-          # DATABASE VERIFIER
-          # ====================================
+          # DATABASE VERIFICATION
 
           cat > deployment/verify.js <<'JS'
           'use strict';
@@ -448,16 +574,14 @@ jobs:
           const path = require('node:path');
           const crypto = require('node:crypto');
           const zlib = require('node:zlib');
+          const mysql = require('mysql2/promise');
           const { isDeepStrictEqual } = require('node:util');
 
-          const mysql = require('mysql2/promise');
-
-          async function verify() {
-            const dir =
-              process.env.CIOMY_DATA_DIR ||
-              '/var/lib/ciomy/data';
-
-            const file = path.join(dir, 'state.json');
+          async function main() {
+            const file = path.join(
+              process.env.CIOMY_DATA_DIR || '/var/lib/ciomy/data',
+              'state.json'
+            );
 
             const connection = await mysql.createConnection({
               host: process.env.DB_HOST,
@@ -480,51 +604,50 @@ jobs:
               const key = 'ciomy-live-operations';
 
               const [meta] = await connection.execute(
-                'SELECT format_version, chunk_count, payload_bytes, payload_sha256 ' +
-                'FROM ciomy_state_snapshot_meta WHERE state_key = ?',
-                [key]
-              );
-
-              if (meta.length !== 1) {
-                throw Error('Snapshot Hostinger belum tersedia.');
-              }
-
-              if (Number(meta[0].format_version) !== 1) {
-                throw Error('Format snapshot tidak didukung.');
-              }
-
-              const [rows] = await connection.execute(
-                'SELECT chunk_index, chunk_payload ' +
-                'FROM ciomy_state_snapshot_chunks ' +
-                'WHERE state_key = ? ORDER BY chunk_index',
+                'SELECT format_version,chunk_count,payload_bytes,payload_sha256 ' +
+                'FROM ciomy_state_snapshot_meta WHERE state_key=?',
                 [key]
               );
 
               if (
-                rows.length !== Number(meta[0].chunk_count) ||
-                rows.some((row, i) => Number(row.chunk_index) !== i)
+                meta.length !== 1 ||
+                Number(meta[0].format_version) !== 1
               ) {
-                throw Error('Potongan snapshot tidak lengkap.');
+                throw Error('Snapshot database belum valid.');
               }
 
-              const payload = Buffer.concat(
-                rows.map(row => Buffer.from(row.chunk_payload))
+              const [chunks] = await connection.execute(
+                'SELECT chunk_index,chunk_payload ' +
+                'FROM ciomy_state_snapshot_chunks ' +
+                'WHERE state_key=? ORDER BY chunk_index',
+                [key]
+              );
+
+              if (
+                chunks.length !== Number(meta[0].chunk_count) ||
+                chunks.some((c,i) => Number(c.chunk_index) !== i)
+              ) {
+                throw Error('Potongan database belum lengkap.');
+              }
+
+              const buffer = Buffer.concat(
+                chunks.map(c => Buffer.from(c.chunk_payload))
               );
 
               const sha = crypto
                 .createHash('sha256')
-                .update(payload)
+                .update(buffer)
                 .digest('hex');
 
               if (
                 sha !== String(meta[0].payload_sha256) ||
-                payload.length !== Number(meta[0].payload_bytes)
+                buffer.length !== Number(meta[0].payload_bytes)
               ) {
-                throw Error('Integritas snapshot gagal.');
+                throw Error('Checksum database tidak cocok.');
               }
 
-              const database = JSON.parse(
-                zlib.gunzipSync(payload).toString('utf8')
+              const db = JSON.parse(
+                zlib.gunzipSync(buffer).toString('utf8')
               );
 
               const pvc = JSON.parse(
@@ -532,40 +655,39 @@ jobs:
                   .replace(/^\uFEFF/, '')
               );
 
-              if (!isDeepStrictEqual(database, pvc)) {
+              if (!isDeepStrictEqual(db, pvc)) {
                 throw Error('MySQL dan PVC berbeda.');
               }
 
               if (
-                database.testFixture ||
-                !Array.isArray(database.hosts) ||
-                !database.hosts.length ||
-                !Array.isArray(database.liveReports)
+                db.testFixture ||
+                !Array.isArray(db.hosts) ||
+                !db.hosts.length ||
+                !Array.isArray(db.liveReports)
               ) {
-                throw Error('Data produksi tidak valid.');
+                throw Error('Database produksi belum siap.');
               }
 
               await connection.commit();
 
-              console.log('MYSQL + PVC OK');
-              console.log('Host:', database.hosts.length);
-              console.log('Report:', database.liveReports.length);
-              console.log('Akun:', database.liveAccounts?.length);
-              console.log('Studio:', database.studios?.length);
+              console.log('MYSQL + PVC VALID');
+              console.log('Host:', db.hosts.length);
+              console.log('Report:', db.liveReports.length);
+              console.log('Akun:', db.liveAccounts?.length);
+              console.log('Studio:', db.studios?.length);
+
             } finally {
               await connection.end();
             }
           }
 
-          verify().catch(error => {
-            console.error('DATABASE ERROR:', error.code || error.message);
+          main().catch(error => {
+            console.error(error.code || error.message);
             process.exitCode = 1;
           });
           JS
 
-          # ====================================
-          # DOCKERFILE PRODUCTION
-          # ====================================
+          # DOCKERFILE
 
           cat > Dockerfile <<'DOCKER'
           FROM node:22-bookworm-slim
@@ -624,18 +746,132 @@ jobs:
           backups
           tests
           scripts
-          *.env
+          k8s
           .env*
+          *.env
           *.pem
           *.key
           *.sql
           *.zip
           *.tar.gz
           state.json
-          deploy.sh
+          auth-sessions.json
           IGNORE
 
-          echo "===== FINAL VALIDATION ====="
+          printf '%s\n' "$GITHUB_SHA" > COMMIT
+
+          echo "===== SOURCE READY ====="
+
+          du -sh .
+
+      # ========================================
+      # UPLOAD PERMANENT SOURCE TO VPS
+      # ========================================
+
+      - name: Upload source code to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          echo "===== UPLOAD SOURCE TO VPS ====="
+
+          cd "$RUNNER_TEMP/ciomy-production"
+
+          tar -czf "$RUNNER_TEMP/ciomy-source.tar.gz" .
+
+          SHA=$(sha256sum "$RUNNER_TEMP/ciomy-source.tar.gz" |
+            awk '{print $1}')
+
+          bash "$RUNNER_TEMP/vps.sh" "
+
+            set -eu
+
+            umask 077
+
+            BASE=\"\$HOME/ciomy\"
+
+            RELEASE=\"\$BASE/releases/$RELEASE_TAG\"
+
+            mkdir -p \"\$BASE/releases\"
+
+            mkdir \"\$RELEASE\"
+
+            cat > \"\$RELEASE/source.tar.gz\"
+
+            cd \"\$RELEASE\"
+
+            echo '$SHA  source.tar.gz' | sha256sum -c -
+
+            tar --no-same-owner -xzf source.tar.gz
+
+            rm -f source.tar.gz
+
+            test -s server.js
+            test -s app.js
+            test -s package.json
+            test -s Dockerfile
+            test -s deployment/start.js
+            test -s deployment/verify.js
+
+            test ! -e data
+            test ! -e private
+
+            ln -sfnT \"\$RELEASE\" \"\$BASE/source\"
+
+            echo '===================================='
+            echo 'SOURCE UPLOAD SUCCESS'
+            echo '===================================='
+
+            echo \"Folder: \$RELEASE\"
+
+            ls -lah \"\$BASE\"
+
+            echo '===== FILE PROJECT ====='
+
+            ls -lah \"\$RELEASE\"
+
+            du -sh \"\$RELEASE\"
+
+          " < "$RUNNER_TEMP/ciomy-source.tar.gz"
+
+      # ========================================
+      # NODE JS
+      # ========================================
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ steps.source.outputs.dir }}/package-lock.json
+
+      # ========================================
+      # TEST SOURCE
+      # ========================================
+
+      - name: Install and test application
+        working-directory: ${{ steps.source.outputs.dir }}
+        run: |
+          set -euo pipefail
+
+          echo "===== NPM INSTALL ====="
+
+          npm ci \
+            --prefer-offline \
+            --no-audit \
+            --no-fund \
+            --ignore-scripts
+
+          echo "===== NPM TEST ====="
+
+          npm test
+
+          echo "===== PRODUCTION SYNTAX ====="
+
+          cd "$RUNNER_TEMP/ciomy-production"
 
           node --check server.js
           node --check app.js
@@ -643,56 +879,129 @@ jobs:
           node --check deployment/start.js
           node --check deployment/verify.js
 
-          test -s manifest.webmanifest
-          test -s Dockerfile
-          test -s deployment/start.js
-          test -s deployment/verify.js
-
-          test ! -e data
-          test ! -e private
-          test ! -e .env
-
-          echo "Production source siap."
+          echo "Application validation success."
 
       # ========================================
-      # PREPARE VPS SCRIPT
+      # BUILD DOCKER IMAGE ON VPS
       # ========================================
 
-      - name: Prepare VPS deployment
+      - name: Build Docker image on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
         run: |
           set -euo pipefail
 
-          cd "$RUNNER_TEMP/ciomy-production"
-
-          cat > deploy.sh <<'SCRIPT'
-          #!/usr/bin/env bash
+          bash "$RUNNER_TEMP/vps.sh" \
+            "bash -se -- '$RELEASE_TAG' '$GITHUB_SHA'" <<'EOF'
 
           set -euo pipefail
 
-          umask 077
-
-          NS="ciomy"
           BASE="$HOME/ciomy"
-          IMAGE="localhost/ciomy-live:git-$1"
+          RELEASE="$BASE/releases/$1"
 
-          mkdir -p "$BASE"
+          IMAGE="localhost/ciomy-live:git-$2"
+
+          cd "$RELEASE"
 
           exec 9>"$BASE/deploy.lock"
 
-          flock -w 30 9 ||
+          flock -w 45 9 ||
             {
               echo "Deployment lain masih berjalan."
               exit 1
             }
 
+          echo "===== CHECK DOCKER ====="
+
+          docker version --format '{{.Server.Version}}'
+
+          echo "===== CHECK CONTAINERD ====="
+
+          CTR=(ctr)
+
+          if command -v k3s >/dev/null 2>&1 &&
+             [[ -S /run/k3s/containerd/containerd.sock ]]; then
+            CTR=(k3s ctr)
+          fi
+
+          "${CTR[@]}" -n k8s.io images ls -q \
+            > "$RELEASE/images.list"
+
+          if grep -Fxq "$IMAGE" "$RELEASE/images.list"; then
+
+            echo "Image sudah tersedia."
+
+          else
+
+            echo "===== BUILD IMAGE ====="
+
+            docker build \
+              --tag "$IMAGE" \
+              .
+
+            echo "===== IMPORT TO CONTAINERD ====="
+
+            docker image save "$IMAGE" |
+              "${CTR[@]}" -n k8s.io images import -
+
+            "${CTR[@]}" -n k8s.io images ls -q \
+              > "$RELEASE/images.list"
+
+            grep -Fxq "$IMAGE" "$RELEASE/images.list"
+
+          fi
+
+          printf '%s\n' "$IMAGE" > "$RELEASE/image"
+
+          echo "===== IMAGE READY ====="
+
+          echo "$IMAGE"
+
+          EOF
+
+      # ========================================
+      # DEPLOY KUBERNETES
+      # ========================================
+
+      - name: Deploy Kubernetes Ciomy Live
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          bash "$RUNNER_TEMP/vps.sh" \
+            "bash -se -- '$RELEASE_TAG'" <<'EOF'
+
+          set -euo pipefail
+
+          NS="ciomy"
+
+          BASE="$HOME/ciomy"
+
+          RELEASE="$BASE/releases/$1"
+
+          cd "$RELEASE"
+
+          IMAGE=$(cat image)
+
+          exec 9>"$BASE/deploy.lock"
+
+          flock -w 45 9
+
           k() {
             kubectl -n "$NS" "$@"
           }
 
-          echo "===== CHECK KUBERNETES ====="
+          echo "===== CHECK CLUSTER ====="
 
           kubectl get nodes
-          k get pods
+
+          k get pods -o wide
+
           k get pvc
 
           echo "===== CHECK MYSQL ====="
@@ -704,107 +1013,92 @@ jobs:
             deployment/ciomy-mysql \
             --timeout=45s
 
-          echo "===== CHECK PVC ====="
+          echo "===== CHECK STORAGE ====="
 
           for pvc in ciomy-storage ciomy-mysql-pvc
           do
-            status=$(k get pvc "$pvc" \
+
+            STATUS=$(k get pvc "$pvc" \
               -o jsonpath='{.status.phase}')
 
-            if [[ "$status" != "Bound" ]]; then
-              echo "PVC $pvc belum Bound."
-              echo "Database Hostinger harus disiapkan dahulu."
+            echo "$pvc = $STATUS"
+
+            if [[ "$STATUS" != "Bound" ]]; then
+
+              echo "Source sudah tersimpan di $RELEASE"
+              echo "Image sudah berhasil dibuat."
+              echo "PVC belum siap untuk menjalankan aplikasi."
+
               exit 1
+
             fi
+
           done
 
-          echo "===== DETECT APPLICATION ====="
+          echo "===== CHECK APPLICATION ====="
 
-          pod=$(k get pod ciomy \
+          POD=$(k get pod ciomy \
             --ignore-not-found \
             -o name)
 
-          deploy=$(k get deployment ciomy-live \
+          DEPLOY=$(k get deployment ciomy-live \
             --ignore-not-found \
             -o name)
 
-          if [[ -n "$pod" && -n "$deploy" ]]; then
-            echo "Ditemukan dua target aplikasi."
-            echo "Periksa agar tidak ada dua penulis database."
+          if [[ -n "$POD" && -n "$DEPLOY" ]]; then
+
+            echo "Terdapat dua workload aplikasi."
+            echo "Deploy dihentikan untuk melindungi database."
+
             exit 1
-          fi
 
-          if [[ -n "$pod" ]]; then
+          elif [[ -n "$POD" ]]; then
 
             TARGET="pod/ciomy"
 
-            owner=$(k get pod ciomy \
+            OWNER=$(k get "$TARGET" \
               -o jsonpath='{.metadata.ownerReferences[0].kind}')
 
-            [[ -z "$owner" ]] ||
+            [[ -z "$OWNER" ]] ||
               {
                 echo "Pod dikelola controller lain."
                 exit 1
               }
 
-          elif [[ -n "$deploy" ]]; then
+            OLD=$(k get "$TARGET" \
+              -o jsonpath='{.spec.containers[?(@.name=="ciomy")].image}')
+
+          elif [[ -n "$DEPLOY" ]]; then
 
             TARGET="deployment/ciomy-live"
 
-            replicas=$(k get "$TARGET" \
+            REPLICAS=$(k get "$TARGET" \
               -o jsonpath='{.spec.replicas}')
 
-            strategy=$(k get "$TARGET" \
+            STRATEGY=$(k get "$TARGET" \
               -o jsonpath='{.spec.strategy.type}')
 
-            [[ "$replicas" == "1" && "$strategy" == "Recreate" ]] ||
+            [[ "$REPLICAS" == "1" && "$STRATEGY" == "Recreate" ]] ||
               {
                 echo "Deployment harus satu replica dan Recreate."
                 exit 1
               }
 
-          else
-
-            echo "Aplikasi belum terpasang."
-            echo "Siapkan database Hostinger dan workload terlebih dahulu."
-            exit 1
-
-          fi
-
-          echo "Target: $TARGET"
-
-          echo "===== VERIFY DATABASE ====="
-
-          verify_database() {
-            for i in 1 2 3
-            do
-              if k exec -i "$TARGET" -c ciomy -- node - \
-                < deployment/verify.js; then
-                return 0
-              fi
-              sleep 3
-            done
-
-            return 1
-          }
-
-          verify_database ||
-            {
-              echo "Database belum valid. Deploy dibatalkan."
-              exit 1
-            }
-
-          echo "===== GET CURRENT IMAGE ====="
-
-          if [[ "$TARGET" == pod/* ]]; then
-
-            OLD=$(k get "$TARGET" \
-              -o jsonpath='{.spec.containers[?(@.name=="ciomy")].image}')
-
-          else
-
             OLD=$(k get "$TARGET" \
               -o jsonpath='{.spec.template.spec.containers[?(@.name=="ciomy")].image}')
+
+          else
+
+            echo "===================================="
+            echo "SOURCE DAN IMAGE SUDAH TERSEDIA"
+            echo "===================================="
+
+            echo "Folder: $RELEASE"
+            echo "Image: $IMAGE"
+            echo "Workload Ciomy belum dipasang."
+            echo "Siapkan database Hostinger dan workload dahulu."
+
+            exit 1
 
           fi
 
@@ -814,50 +1108,40 @@ jobs:
               exit 1
             }
 
-          echo "Current image: $OLD"
+          echo "Target: $TARGET"
+          echo "Old image: $OLD"
           echo "New image: $IMAGE"
 
-          echo "===== DOCKER CACHE ====="
+          verify_database() {
 
-          CTR=(ctr)
+            for i in 1 2 3
+            do
 
-          if command -v k3s >/dev/null 2>&1 &&
-             [[ -S /run/k3s/containerd/containerd.sock ]]; then
-            CTR=(k3s ctr)
-          fi
+              if k exec -i "$TARGET" \
+                -c ciomy -- node - \
+                < deployment/verify.js; then
+                return 0
+              fi
 
-          "${CTR[@]}" -n k8s.io images ls -q > images.list
+              sleep 3
 
-          grep -Fxq "$OLD" images.list ||
+            done
+
+            return 1
+
+          }
+
+          echo "===== VERIFY MYSQL AND PVC ====="
+
+          verify_database ||
             {
-              echo "Image lama tidak tersedia untuk rollback."
+              echo "Database belum sesuai."
+              echo "Source dan image tetap tersimpan."
               exit 1
             }
 
-          if grep -Fxq "$IMAGE" images.list; then
+          wait_application() {
 
-            echo "Image tersedia. Build dilewati."
-
-          else
-
-            echo "===== BUILD DOCKER ====="
-
-            docker build -t "$IMAGE" .
-
-            echo "===== IMPORT CONTAINERD ====="
-
-            docker image save "$IMAGE" |
-              "${CTR[@]}" -n k8s.io images import -
-
-            "${CTR[@]}" -n k8s.io images ls -q > images.list
-
-            grep -Fxq "$IMAGE" images.list
-
-          fi
-
-          echo "===== UPDATE APPLICATION ====="
-
-          wait_app() {
             local wanted="$1"
             local previous="$2"
 
@@ -866,42 +1150,44 @@ jobs:
               k rollout status "$TARGET" \
                 --timeout=150s || return 1
 
-            else
-
-              for i in {1..50}
-              do
-
-                ready=$(k get "$TARGET" \
-                  -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].ready}') ||
-                  return 1
-
-                current=$(k get "$TARGET" \
-                  -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}') ||
-                  return 1
-
-                actual=$(k get "$TARGET" \
-                  -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].image}') ||
-                  return 1
-
-                if [[ "$ready" == "true" &&
-                      "$actual" == "$wanted" &&
-                      -n "$current" &&
-                      "$current" != "$previous" ]]; then
-
-                  return 0
-
-                fi
-
-                sleep 3
-
-              done
-
-              return 1
+              return 0
 
             fi
+
+            for i in {1..50}
+            do
+
+              READY=$(k get "$TARGET" \
+                -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].ready}') ||
+                return 1
+
+              CURRENT=$(k get "$TARGET" \
+                -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}') ||
+                return 1
+
+              ACTUAL=$(k get "$TARGET" \
+                -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].image}') ||
+                return 1
+
+              if [[ "$READY" == "true" &&
+                    "$ACTUAL" == "$wanted" &&
+                    -n "$CURRENT" &&
+                    "$CURRENT" != "$previous" ]]; then
+
+                return 0
+
+              fi
+
+              sleep 3
+
+            done
+
+            return 1
+
           }
 
-          check_health() {
+          health_check() {
+
             k exec "$TARGET" -c ciomy -- node -e '
               fetch(
                 "http://127.0.0.1:3000/api/health",
@@ -911,190 +1197,108 @@ jobs:
               .then(data => {
                 if (
                   data.ok !== true ||
-                  data.persistence?.driver !== "mysql" ||
-                  data.persistence?.healthy !== true
+                  data.persistence?.healthy !== true ||
+                  data.persistence?.driver !== "mysql"
                 ) {
                   process.exit(1)
                 }
 
-                console.log("Application healthy")
+                console.log("APPLICATION HEALTHY")
+                console.log("MYSQL HEALTHY")
               })
               .catch(() => process.exit(1))
             '
+
           }
 
-          if [[ "$OLD" == "$IMAGE" ]]; then
+          if [[ "$OLD" != "$IMAGE" ]]; then
 
-            echo "Image sudah terbaru."
+            echo "===== UPDATE IMAGE ====="
 
-            verify_database
-            check_health
-
-            exit 0
-
-          fi
-
-          PREVIOUS=""
-
-          if [[ "$TARGET" == pod/* ]]; then
-            PREVIOUS=$(k get "$TARGET" \
-              -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}')
-          fi
-
-          k set image "$TARGET" "ciomy=$IMAGE"
-
-          echo "===== WAIT APPLICATION ====="
-
-          if wait_app "$IMAGE" "$PREVIOUS" &&
-             verify_database &&
-             check_health; then
-
-            echo "===== DEPLOY SUCCESS ====="
-
-            printf '%s\n' "$IMAGE" > "$BASE/current-image"
-
-          else
-
-            echo "===== DEPLOY FAILED ====="
-
-            k get pods -o wide || true
-
-            echo "===== ROLLBACK IMAGE ====="
+            grep -Fxq "$OLD" images.list ||
+              {
+                echo "Image rollback tidak tersedia."
+                exit 1
+              }
 
             PREVIOUS=""
 
             if [[ "$TARGET" == pod/* ]]; then
+
               PREVIOUS=$(k get "$TARGET" \
-                -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}' ||
-                true)
+                -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}')
+
             fi
 
-            k set image "$TARGET" "ciomy=$OLD"
+            k set image "$TARGET" "ciomy=$IMAGE"
 
-            wait_app "$OLD" "$PREVIOUS" ||
-              echo "Periksa status rollback."
+            if wait_application "$IMAGE" "$PREVIOUS" &&
+               verify_database &&
+               health_check; then
 
-            exit 1
+              echo "Deployment berhasil."
+
+            else
+
+              echo "===== DEPLOYMENT FAILED ====="
+
+              k get pods -o wide || true
+
+              echo "===== ROLLBACK IMAGE ====="
+
+              PREVIOUS=""
+
+              if [[ "$TARGET" == pod/* ]]; then
+
+                PREVIOUS=$(k get "$TARGET" \
+                  -o jsonpath='{.status.containerStatuses[?(@.name=="ciomy")].containerID}' ||
+                  true)
+
+              fi
+
+              k set image "$TARGET" "ciomy=$OLD"
+
+              wait_application "$OLD" "$PREVIOUS" ||
+                echo "Periksa status rollback."
+
+              exit 1
+
+            fi
+
+          else
+
+            echo "Image sudah terbaru."
+
+            health_check
 
           fi
 
-          echo "===== FINAL STATUS ====="
+          ln -sfnT "$RELEASE" "$BASE/current"
 
-          k get pods
+          printf '%s\n' "$IMAGE" > "$BASE/current-image"
+
+          echo "===================================="
+          echo "KUBERNETES DEPLOYMENT SUCCESS"
+          echo "===================================="
+
+          ls -lah "$BASE"
+
+          k get pods -o wide
           k get pvc
           k get svc
           k get ingress
 
-          SCRIPT
-
-          bash -n deploy.sh
+          EOF
 
       # ========================================
-      # BUILD ONLY WHEN DATABASE NOT READY
+      # WEBSITE HEALTH CHECK
       # ========================================
 
-      - name: Status deployment
-        if: vars.CIOMY_DEPLOY != 'on'
-        run: |
-          echo "===================================="
-          echo "SOURCE VALIDATION SUCCESS"
-          echo "===================================="
-          echo "Deployment belum diaktifkan."
-          echo "Menunggu database Hostinger."
-          echo "Tidak ada perubahan pada VPS."
-
-      # ========================================
-      # SSH DEPLOYMENT
-      # ========================================
-
-      - name: Deploy to VPS
-        if: vars.CIOMY_DEPLOY == 'on'
-
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-
+      - name: Verify HTTPS website
         run: |
           set -euo pipefail
 
-          : "${VPS_HOST:?VPS_HOST belum diisi}"
-          : "${VPS_USER:?VPS_USER belum diisi}"
-          : "${VPS_PASSWORD:?VPS_PASSWORD belum diisi}"
-          : "${VPS_KNOWN_HOSTS:?VPS_KNOWN_HOSTS belum diisi}"
-
-          umask 077
-
-          TEMP_SSH=$(mktemp -d)
-
-          trap 'rm -rf -- "$TEMP_SSH"' EXIT
-
-          printf '%s\n' "$VPS_KNOWN_HOSTS" |
-            tr -d '\r' > "$TEMP_SSH/known_hosts"
-
-          ssh-keygen -lf "$TEMP_SSH/known_hosts" >/dev/null
-
-          export SSH_ASKPASS="$TEMP_SSH/askpass"
-          export SSH_ASKPASS_REQUIRE=force
-          export DISPLAY=:0
-
-          cat > "$SSH_ASKPASS" <<'PASS'
-          #!/bin/sh
-          printf '%s\n' "$VPS_PASSWORD"
-          PASS
-
-          chmod 700 "$SSH_ASKPASS"
-
-          cd "$RUNNER_TEMP/ciomy-production"
-
-          echo "===== CONNECTING VPS ====="
-
-          tar -czf - . |
-            ssh -T -F /dev/null \
-              -p 22 \
-              -l "$VPS_USER" \
-              -o PreferredAuthentications=password \
-              -o PubkeyAuthentication=no \
-              -o NumberOfPasswordPrompts=1 \
-              -o HostKeyAlias=ciomy-vps \
-              -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile="$TEMP_SSH/known_hosts" \
-              -o ConnectTimeout=15 \
-              -o ServerAliveInterval=20 \
-              -- "$VPS_HOST" "
-
-                set -eu
-
-                umask 077
-
-                mkdir -p ~/ciomy/releases
-
-                WORK=\$(mktemp -d ~/ciomy/releases/build-XXXXXXXX)
-
-                trap 'rm -rf -- \"\$WORK\"' EXIT
-
-                cd \"\$WORK\"
-
-                umask 022
-
-                tar --no-same-owner -xzf -
-
-                bash deploy.sh '$GITHUB_SHA'
-
-              "
-
-      # ========================================
-      # HTTPS HEALTH CHECK
-      # ========================================
-
-      - name: Check production website
-        if: vars.CIOMY_DEPLOY == 'on'
-
-        run: |
-          set -euo pipefail
-
-          echo "===== CHECK HTTPS ====="
+          echo "===== CHECK WEBSITE ====="
 
           for i in {1..6}
           do
@@ -1116,11 +1320,12 @@ jobs:
               echo "===================================="
               echo "CIOMY LIVE ONLINE"
               echo "===================================="
+
               echo "Website: https://$DOMAIN"
+              echo "Commit: $GITHUB_SHA"
               echo "HTTPS: OK"
               echo "MYSQL: OK"
               echo "PVC: VERIFIED"
-              echo "===================================="
 
               exit 0
 
@@ -1130,9 +1335,37 @@ jobs:
 
           done
 
-          echo "::error::Periksa DNS, Traefik, SSL dan Ingress."
+          echo "::error::Periksa DNS, Traefik, SSL atau Ingress."
 
           exit 1
+
+      # ========================================
+      # CLEAN RUNNER SSH ONLY
+      # ========================================
+
+      - name: Clean temporary SSH files
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/ciomy-ssh"
+          rm -f -- "$RUNNER_TEMP/vps.sh"
+          rm -f -- "$RUNNER_TEMP/ciomy-source.tar.gz"
+
+      # ========================================
+      # SUCCESS
+      # ========================================
+
+      - name: Deployment successful
+        if: success()
+        run: |
+          echo "===================================="
+          echo "CI/CD CIOMY LIVE SUCCESS"
+          echo "===================================="
+          echo "Website: https://$DOMAIN"
+          echo "Branch: $GITHUB_REF_NAME"
+          echo "Commit: $GITHUB_SHA"
+          echo "Release: $RELEASE_TAG"
+          echo "Status: ONLINE"
+          echo "===================================="
 
       # ========================================
       # FAILURE
@@ -1140,11 +1373,10 @@ jobs:
 
       - name: Deployment failed
         if: failure()
-
         run: |
           echo "===================================="
-          echo "CIOMY LIVE PIPELINE FAILED"
+          echo "CI/CD CIOMY LIVE FAILED"
           echo "===================================="
           echo "Commit: $GITHUB_SHA"
-          echo "Branch: $GITHUB_REF_NAME"
-          echo "Periksa langkah yang gagal."(
+          echo "Periksa langkah yang gagal."
+          echo "Source yang berhasil diupload tetap tersimpan."
