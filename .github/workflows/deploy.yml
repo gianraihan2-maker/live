@@ -19,12 +19,11 @@ concurrency:
 jobs:
   deploy:
     name: Fast Deploy Ciomy Live
+
     if: github.ref == 'refs/heads/main'
+
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-
-    env:
-      DOMAIN: liveciomy.my.id
 
     defaults:
       run:
@@ -32,7 +31,9 @@ jobs:
 
     steps:
 
+      # ========================================
       # CHECKOUT
+      # ========================================
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -40,425 +41,527 @@ jobs:
           ref: main
           persist-credentials: false
 
-      # NODE CACHE
+      # ========================================
+      # VALIDATE SOURCE
+      # ========================================
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22
-          cache: npm
-
-      # VALIDATE AND TEST
-
-      - name: Validasi dan tes
+      - name: Validasi source code
+        id: src
         run: |
           set -euo pipefail
 
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] ||
-            { echo "Commit sudah tertinggal dari main"; exit 1; }
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] ||
+            {
+              echo "::error::Commit tertinggal dari main"
+              exit 1
+            }
 
-          if git ls-files |
-            grep -E '(^|/)(.*\.env($|\.)|.*\.(key|pem|p12|pfx)$|data/)' |
-            grep -Ev '^(\.env(\.hostinger)?\.example|k8s/runtime\.env\.example|data/(bootstrap|default)-state\.json)$'; then
+          dir=.
+          tree=$(git rev-parse 'HEAD^{tree}')
 
-            echo "File privat terdeteksi"
+          if [[ -f app/package.json ]]; then
+            dir=app
+            tree=$(git rev-parse HEAD:app)
+          fi
+
+          for f in \
+            Dockerfile \
+            .dockerignore \
+            package-lock.json \
+            deployment/start.js \
+            deployment/verify.js
+          do
+            [[ -s "$dir/$f" ]] ||
+              {
+                echo "::error::Kurang $dir/$f. Gunakan kode pemulihan VPS."
+                exit 1
+              }
+          done
+
+          git ls-tree -r --name-only "$tree" \
+            > "$RUNNER_TEMP/paths"
+
+          if grep -Ei '(^|/)(data/|private/|.*\.env($|\.)|.*\.(key|pem|p12|pfx|sql|zip|gz)$|state.*\.json$)' "$RUNNER_TEMP/paths" |
+            grep -Ev '^(\.env(\.hostinger)?\.example|k8s/runtime\.env\.example)$'; then
+
+            echo "::error::File privat atau database bawaan terdeteksi"
             exit 1
 
           fi
 
-          test -s deployment/start.js
-          test -s .dockerignore
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
-          npm ci --prefer-offline --no-audit --no-fund
+          echo "SOURCE CODE VALID"
 
-          npm test
+      # ========================================
+      # NODE.JS
+      # ========================================
 
-      # CACHE SSH
-
-      - name: Cache SSH VPS
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          path: ~/.ssh/ciomy_known_hosts
-          key: ciomy-vps-host-v1
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ steps.src.outputs.dir }}/package-lock.json
 
-      # FAST DEPLOY
+      # ========================================
+      # BUILD AND TEST
+      # ========================================
 
-      - name: Build dan deploy ke VPS
-
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-
+      - name: Build dan test aplikasi
+        working-directory: ${{ steps.src.outputs.dir }}
         run: |
           set -euo pipefail
 
-          : "${VPS_HOST:?}"
-          : "${VPS_USER:?}"
-          : "${VPS_PASSWORD:?}"
+          npm ci \
+            --prefer-offline \
+            --ignore-scripts \
+            --no-audit \
+            --no-fund
 
+          npm run build
+
+          npm test
+
+      # ========================================
+      # DEPLOY VPS
+      # ========================================
+
+      - name: Deploy Ciomy ke VPS
+
+        env:
+          TREE: ${{ steps.src.outputs.tree }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+
+        run: |
+          set -euo pipefail
           umask 077
 
-          mkdir -p "$HOME/.ssh"
+          echo "===== CHECK VPS CONFIG ====="
 
-          known="$HOME/.ssh/ciomy_known_hosts"
+          : "${VPS_HOST:?VPS_HOST belum diisi}"
+          : "${VPS_USER:?VPS_USER belum diisi}"
+          : "${VPS_PASSWORD:?VPS_PASSWORD belum diisi}"
+          : "${VPS_KNOWN_HOSTS:?VPS_KNOWN_HOSTS belum diisi}"
 
-          if [[ -s .github/ciomy_known_hosts ]]; then
-            cp .github/ciomy_known_hosts "$known"
-          fi
+          [[ $TREE =~ ^[a-f0-9]{40}$ ]]
 
-          # SSH password tanpa install sshpass
+          tmp=$(mktemp -d "$RUNNER_TEMP/ciomy.XXXXXXXX")
 
-          export SSH_ASKPASS="$RUNNER_TEMP/ciomy-pass"
+          trap 'rm -rf -- "$tmp"' EXIT
+
+          # ====================================
+          # SSH HOST VERIFICATION
+          # ====================================
+
+          echo "===== VERIFY SSH IDENTITY ====="
+
+          printf '%s\n' "$VPS_KNOWN_HOSTS" |
+            tr -d '\r' > "$tmp/known"
+
+          chmod 600 "$tmp/known"
+
+          awk '
+            NF {
+              n++
+              if (
+                $1!="ciomy-vps" ||
+                $2!="ssh-ed25519" ||
+                NF!=3
+              ) bad=1
+            }
+            END {
+              exit (bad || n!=1)
+            }
+          ' "$tmp/known" ||
+            {
+              echo "::error::Format VPS_KNOWN_HOSTS salah"
+              exit 1
+            }
+
+          ssh-keygen -lf "$tmp/known" >/dev/null
+
+          echo "SSH IDENTITY READY"
+
+          # ====================================
+          # SSH PASSWORD
+          # ====================================
+
+          export SSH_ASKPASS="$tmp/ask"
           export SSH_ASKPASS_REQUIRE=force
-          export DISPLAY=:0
 
           printf '%s\n' \
             '#!/bin/sh' \
             'printf "%s\n" "$VPS_PASSWORD"' \
-            > "$SSH_ASKPASS"
+            > "$tmp/ask"
 
-          chmod 700 "$SSH_ASKPASS"
+          chmod 700 "$tmp/ask"
 
-          trap 'rm -f "$SSH_ASKPASS"' EXIT
+          # ====================================
+          # REMOTE DEPLOYMENT SCRIPT
+          # ====================================
 
-          # Release ID
+          cat > "$tmp/update.sh" <<'VPS'
+          #!/usr/bin/env bash
 
-          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-
-          # Hash source untuk cache image
-
-          key=$(git ls-tree "$GITHUB_SHA" |
-            awk -F '\t' '$2 != ".github" && $2 != "k8s"' |
-            sha256sum |
-            cut -d' ' -f1)
-
-          # VPS deployment script
-
-          cat > "$RUNNER_TEMP/ciomy-release.sh" <<'SH'
           set -euo pipefail
-
           umask 077
 
+          k(){
+            kubectl -n ciomy --request-timeout=15s "$@"
+          }
+
+          stop(){
+            echo "STOP - $*" >&2
+            exit 1
+          }
+
           base="$HOME/ciomy"
-          image="localhost/ciomy-live:$1"
-          domain="$2"
 
           exec 9>"$base/deploy.lock"
 
-          flock -w 30 9 ||
-            { echo "Deploy sebelumnya masih aktif"; exit 1; }
+          flock -w 45 9 ||
+            stop "Deploy lain masih berjalan"
 
-          tmp=$(mktemp -d "$base/.deploy.XXXXXXXX")
+          image="localhost/ciomy-live:git-$1"
 
-          trap 'rm -rf "$tmp"' EXIT
+          echo "================================"
+          echo "CIOMY VPS CONNECTED"
+          echo "================================"
 
-          k=(kubectl -n ciomy)
+          # ====================================
+          # CHECK MYSQL AND PVC
+          # ====================================
 
-          echo "===== CHECK SSL ====="
+          echo "===== CHECK MYSQL AND PVC ====="
 
-          "${k[@]}" get secret ciomy-tls \
-            -o name \
-            --request-timeout=8s
+          k get \
+            pvc/ciomy-storage \
+            pvc/ciomy-mysql-pvc \
+            svc/ciomy-mysql
 
-          echo "===== CHECK ENV ====="
+          # ====================================
+          # CHECK SECRET AND SSL
+          # ====================================
 
-          "${k[@]}" get secret ciomy-runtime \
+          echo "===== CHECK SECRET AND SSL ====="
+
+          k get \
+            secret/ciomy-runtime \
+            secret/ciomy-mysql-auth \
+            secret/ciomy-tls \
+            ingress/ciomy-live \
+            -o name ||
+            stop "Periksa Secret dan HTTPS di VPS"
+
+          # ====================================
+          # PROTECT EXISTING APPLICATION
+          # ====================================
+
+          managed=$(k get deploy ciomy-live \
             --ignore-not-found \
-            -o json > "$tmp/old"
+            -o name)
 
-          "${k[@]}" get pvc ciomy-storage \
-            --ignore-not-found \
-            -o name > "$tmp/pvc"
+          owner=$(k get pod ciomy \
+            -o jsonpath='{.metadata.ownerReferences[*].uid}')
 
-          # Preserve existing environment
+          [[ -z $managed && -z $owner ]] ||
+            stop "Periksa controller aplikasi lain"
 
-          python3 - "$base/.env" "$tmp" <<'PY'
-          import base64, json, os, re, secrets, sys
+          [[ -d $base/instalasi ]] ||
+            stop "Direktori pemulihan tidak ditemukan"
 
-          from pathlib import Path
+          # ====================================
+          # DATABASE VERIFICATION
+          # ====================================
 
-          path, tmp = map(Path, sys.argv[1:])
-
-          data = json.loads(
-              (tmp/'old').read_text() or '{}'
-          ).get('data', {})
-
-          old = {
-              k: base64.b64decode(v).decode()
-              for k,v in data.items()
+          verify(){
+            k exec pod/ciomy -c ciomy -- \
+              node deployment/verify.js
           }
 
-          raw = (
-              path.read_text(encoding='utf-8-sig')
-              if path.exists()
-              else ''
-          )
+          status(){
+            k get pod ciomy \
+              -o jsonpath='{.metadata.uid}|{.spec.containers[0].image}|{.status.containerStatuses[0].containerID}|{.status.containerStatuses[0].ready}'
+          }
 
-          env = {}
+          IFS='|' read -r uid old cid ready <<< "$(status)"
 
-          for i, line in enumerate(raw.splitlines(), 1):
+          [[ $old =~ ^localhost/ciomy-live:[a-zA-Z0-9_.-]+$ &&
+             -n $cid &&
+             $ready == true ]] ||
+            stop "Pod ciomy belum siap"
 
-              if not line.strip() or line.lstrip().startswith('#'):
-                  continue
+          echo "===== VERIFY DATABASE ====="
 
-              k, sep, v = line.partition('=')
+          verify
 
-              if (
-                  not sep
-                  or not re.fullmatch(r'[A-Za-z_]\w*', k, re.ASCII)
-                  or k in env
-              ):
-                  sys.exit(f'Format .env salah di baris {i}')
+          echo "MYSQL AND PVC VERIFIED"
 
-              env[k] = v
+          # ====================================
+          # DOCKER CACHE
+          # ====================================
 
-          if not env:
-              env.update(old)
+          if [[ $old != "$image" ]]; then
 
-          for k in (
-              'CIOMY_PRIVATE_CONFIG_ENCRYPTION_KEY',
-              'CIOMY_HOST_PASSWORD_VAULT_KEY'
-          ):
+            echo "===== CHECK IMAGE CACHE ====="
 
-              if old.get(k) and env.get(k) != old[k]:
-                  sys.exit(f'Pulihkan {k} asli')
+            ctr -n k8s.io images ls -q > images.txt
 
-          # Database validation
+            grep -Fxq "$old" images.txt ||
+              stop "Image rollback tidak tersedia"
 
-          db = [
-              'DB_HOST',
-              'DB_NAME',
-              'DB_USER',
-              'DB_PASSWORD'
-          ]
+            if ! grep -Fxq "$image" images.txt; then
 
-          if any(
-              d.get(k,'').strip()
-              for d in (env,old)
-              for k in db+['DB_PORT']
-          ):
+              echo "===== BUILD DOCKER ====="
 
-              if not all(env.get(k,'').strip() for k in db):
-                  sys.exit('Konfigurasi MySQL tidak lengkap')
+              docker build -t "$image" .
 
-              port = env.get('DB_PORT') or '3306'
+              echo "===== IMPORT CONTAINERD ====="
 
-              if not port.isdecimal() or not 1 <= int(port) <= 65535:
-                  sys.exit('DB_PORT tidak valid')
+              docker image save "$image" |
+                ctr -n k8s.io images import -
 
-              print('Database MySQL')
+              echo "IMAGE READY"
 
-          else:
+            else
 
-              print('Database JSON pada PVC')
+              echo "IMAGE CACHE FOUND"
 
-          stock = 'CIOMY_FREE_STOCK_ACCESS_CODE'
-          manager = 'CIOMY_MANAGER_BOOTSTRAP_CODE'
+            fi
 
-          empty = ('','""',"''",'<kode-acak-otomatis>')
+            # ==================================
+            # UPDATE IMAGE ONLY
+            # ==================================
 
-          fresh = (
-              not old
-              and not (tmp/'pvc').read_text().strip()
-              and not env.get('DB_HOST')
-          )
+            switch(){
+              k patch pod ciomy --type=json -p="[
+                {
+                  \"op\":\"test\",
+                  \"path\":\"/metadata/uid\",
+                  \"value\":\"$uid\"
+                },
+                {
+                  \"op\":\"test\",
+                  \"path\":\"/spec/containers/0/name\",
+                  \"value\":\"ciomy\"
+                },
+                {
+                  \"op\":\"test\",
+                  \"path\":\"/spec/containers/0/image\",
+                  \"value\":\"$1\"
+                },
+                {
+                  \"op\":\"replace\",
+                  \"path\":\"/spec/containers/0/image\",
+                  \"value\":\"$2\"
+                }
+              ]"
+            }
 
-          for k in (stock,manager):
+            # ==================================
+            # WAIT NEW CONTAINER
+            # ==================================
 
-              if env.get(k,'').strip() in empty:
+            wait_app(){
 
-                  if old.get(k,'').strip() not in empty:
+              local id img now ok
 
-                      env[k] = old[k]
+              for i in {1..45}; do
 
-                  elif k == stock or fresh:
+                IFS='|' read -r id img now ok \
+                  <<< "$(status || true)"
 
-                      env[k] = secrets.token_hex(16)
+                if [[ $id == "$uid" &&
+                      $img == "$1" &&
+                      -n $now &&
+                      $now != "$2" &&
+                      $ok == true ]] &&
+                  verify &&
+                  k exec pod/ciomy -c ciomy -- node -e '
+                    fetch(
+                      "http://127.0.0.1:3000/api/health",
+                      {signal:AbortSignal.timeout(4000)}
+                    )
+                    .then(r=>r.json())
+                    .then(s=>{
+                      if(
+                        !s.ok ||
+                        s.persistence?.driver!=="mysql" ||
+                        !s.persistence.healthy
+                      ) process.exit(1)
+                    })
+                    .catch(()=>process.exit(1))
+                  '; then
 
-                  else:
+                  return 0
 
-                      env.pop(k,None)
+                fi
 
-          if (
-              len(env[stock].strip()) > 64
-              or any(
-                  re.search(r'[\r\n\0]',v)
-                  for v in env.values()
-              )
-          ):
-              sys.exit('Nilai .env tidak valid')
+                sleep 3
 
-          out = tmp/'runtime.env'
+              done
 
-          out.write_text(
-              ''.join(f'{k}={v}\n' for k,v in env.items())
-          )
+              return 1
+            }
 
-          if not raw.strip():
+            # ==================================
+            # APPLY NEW IMAGE
+            # ==================================
 
-              (tmp/'initial').write_bytes(out.read_bytes())
+            echo "===== UPDATE POD CIOMY ====="
 
-              os.replace(tmp/'initial',path)
+            [[ $(status) == "$uid|$old|$cid|true" ]] ||
+              stop "Pod berubah saat build"
 
-          print('Environment ready.')
+            switch "$old" "$image"
 
-          PY
+            echo "===== CHECK APPLICATION ====="
 
-          echo "===== KUBERNETES MANIFEST ====="
+            if ! wait_app "$image" "$cid"; then
 
-          sh k8s/render.sh "$domain" "$image" |
-            sed 's/imagePullPolicy: IfNotPresent/imagePullPolicy: Never/' \
-            > web.yaml
+              echo "===== AUTOMATIC ROLLBACK ====="
 
-          grep -Fq "host: $domain" web.yaml
-          grep -Fq "image: $image" web.yaml
+              IFS='|' read -r _ _ failed _ \
+                <<< "$(status || true)"
 
-          kubectl apply \
-            --dry-run=server \
-            --validate=strict \
-            -f web.yaml >/dev/null
+              [[ $failed != "$cid" ]] || failed=''
 
-          echo "===== DOCKER CACHE ====="
+              switch "$image" "$old" ||
+                stop "Rollback ditolak. Periksa pod."
 
-          ctr_cmd=(ctr)
+              wait_app "$old" "$failed" ||
+                stop "Rollback belum terverifikasi"
 
-          if command -v k3s >/dev/null; then
-            ctr_cmd=(k3s ctr)
-          fi
+              stop "Update gagal. Image lama kembali sehat."
 
-          "${ctr_cmd[@]}" -n k8s.io images ls -q \
-            > "$tmp/images"
-
-          if grep -Fxq "$image" "$tmp/images"; then
-
-            echo "Image tersedia, lewati build dan impor"
+            fi
 
           else
 
-            echo "===== BUILD DOCKER ====="
-
-            docker build -t "$image" .
-
-            echo "===== IMPORT IMAGE ====="
-
-            docker image save "$image" |
-              "${ctr_cmd[@]}" -n k8s.io images import -
+            echo "IMAGE TERBARU SUDAH AKTIF"
+            echo "BUILD DAN RESTART DILEWATI"
 
           fi
 
-          echo "===== SYNC ENV ====="
+          # ====================================
+          # SAVE CURRENT IMAGE
+          # ====================================
 
-          rev=$("${k[@]}" create secret generic ciomy-runtime \
-            --from-env-file="$tmp/runtime.env" \
-            --dry-run=client \
-            -o yaml |
-            "${k[@]}" apply \
-            --server-side \
-            --field-manager=ciomy-deploy \
-            -f - \
-            -o jsonpath='{.metadata.resourceVersion}')
+          printf '%s\n' "$image" \
+            > "$base/instalasi/image.tmp"
 
-          printf '%s\n' "$rev" > runtime.rev
+          mv "$base/instalasi/image.tmp" \
+            "$base/instalasi/image"
 
-          old=$("${k[@]}" get deploy ciomy-live \
-            --ignore-not-found \
-            -o jsonpath='{.spec.template.spec.containers[0].image}')
+          echo "===== CHECK FINAL POD ====="
 
-          echo "===== APPLY KUBERNETES ====="
+          k get pod ciomy -o wide
 
-          kubectl apply -f web.yaml
+          echo "APPLICATION READY"
+          echo "MYSQL VERIFIED"
+          echo "PVC VERIFIED"
 
-          # Restart hanya jika konfigurasi berubah
+          VPS
 
-          if [[ "$old" == "$image" ]] && {
+          bash -n "$tmp/update.sh"
 
-            ! cmp -s web.yaml "$base/current/web.yaml" ||
-            ! cmp -s runtime.rev "$base/current/runtime.rev"
+          # ====================================
+          # ARCHIVE SOURCE CODE ONLY
+          # ====================================
 
-          }; then
-
-            "${k[@]}" rollout restart deployment/ciomy-live
-
-          fi
-
-          echo "===== CHECK ROLLOUT ====="
-
-          "${k[@]}" rollout status \
-            deployment/ciomy-live \
-            --timeout=150s
-
-          ln -sfnT "$PWD" "$base/current"
-
-          echo "===== DEPLOYMENT SUCCESS ====="
-
-          echo "https://$domain"
-
-          SH
-
-          bash -n "$RUNNER_TEMP/ciomy-release.sh"
-
-          echo "===== CONNECTING VPS ====="
+          echo "===== PREPARE SOURCE CODE ====="
 
           git archive \
             --format=tar.gz \
-            --add-file="$RUNNER_TEMP/ciomy-release.sh" \
-            "$GITHUB_SHA" |
-            ssh -T -F /dev/null \
-              -p 22 \
-              -l "$VPS_USER" \
-              -o PreferredAuthentications=password \
-              -o PubkeyAuthentication=no \
-              -o NumberOfPasswordPrompts=1 \
-              -o ConnectTimeout=15 \
-              -o ServerAliveInterval=20 \
-              -o HostKeyAlias=ciomy-vps \
-              -o StrictHostKeyChecking=accept-new \
-              -o UserKnownHostsFile="$known" \
-              -- "$VPS_HOST" "
+            --add-file="$tmp/update.sh" \
+            "$TREE" -- \
+            Dockerfile \
+            .dockerignore \
+            package.json \
+            package-lock.json \
+            manifest.webmanifest \
+            ':(glob)*.js' \
+            ':(glob)*.css' \
+            ':(glob)*.html' \
+            assets \
+            deployment \
+            modules \
+            > "$tmp/app.tgz"
 
-                set -eu
+          # ====================================
+          # CONNECT VPS
+          # ====================================
 
-                umask 077
+          echo "===== CONNECTING VPS ====="
 
-                mkdir -p ~/ciomy/releases
+          ssh -F /dev/null -T \
+            -p 22 \
+            -l "$VPS_USER" \
+            -o HostKeyAlias=ciomy-vps \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$tmp/known" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no \
+            -o PreferredAuthentications=password \
+            -o NumberOfPasswordPrompts=1 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=20 \
+            -- "$VPS_HOST" "
 
-                mkdir ~/ciomy/releases/$tag
+              set -eu
 
-                cd ~/ciomy/releases/$tag
+              work=\$(mktemp -d)
 
-                umask 022
+              trap 'rm -rf -- \"\$work\"' EXIT
 
-                tar --no-same-owner -xzf -
+              cd \"\$work\"
 
-                bash ciomy-release.sh '$key' '$DOMAIN'
+              umask 022
 
-              "
+              tar --no-same-owner -xzf -
 
-      # HEALTH CHECK
+              bash update.sh '$TREE'
 
-      - name: Cek website dan database
+            " < "$tmp/app.tgz"
 
+      # ========================================
+      # PUBLIC HEALTH CHECK
+      # ========================================
+
+      - name: Verify HTTPS dan MySQL
         run: |
           set -euo pipefail
 
-          for i in {1..6}; do
+          echo "===== CHECK PRODUCTION WEBSITE ====="
+
+          for i in {1..8}; do
 
             if curl -fsS \
-              --max-time 5 \
-              "https://$DOMAIN/api/health" |
+              --max-time 8 \
+              https://liveciomy.my.id/api/health |
               jq -e '
+                .service == "ciomy-live-dashboard" and
                 .ok == true and
                 .secure == true and
+                .persistence.driver == "mysql" and
                 .persistence.healthy == true
               ' >/dev/null; then
 
-              echo "============================"
-              echo "DEPLOYMENT SUCCESS"
-              echo "https://$DOMAIN"
+              echo "================================"
+              echo "CIOMY LIVE DEPLOYMENT SUCCESS"
+              echo "================================"
+              echo "WEBSITE ONLINE"
               echo "HTTPS OK"
-              echo "PERSISTENCE OK"
-              echo "============================"
+              echo "MYSQL OK"
+              echo "PVC OK"
+              echo "https://liveciomy.my.id"
+              echo "================================"
 
               exit 0
 
@@ -468,5 +571,6 @@ jobs:
 
           done
 
-          echo "Health check gagal."
+          echo "::error::Periksa DNS, Traefik, Ingress dan SSL"
+
           exit 1
